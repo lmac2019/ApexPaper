@@ -94,3 +94,7 @@ Keep ongoing free, no-card hosting and data as constraints. No feed change appro
 ## M24 · Optional RBC GoSmart CAD paper account
 
 One additional private account per login with C$100,000 starting cash. Preserve existing USD balances, rankings and orders. Use CAD TSX quotes and record direct costs for each buy and sell. See [fee verification and release checks](docs/GOSMART.md). Manual fees are a prototype only. Verify RBC terms before automatic pricing.
+
+## Continuous delivery
+
+Run tests, build, Wrangler validation and browser checks on main pushes and pull requests. Deploy successful main pushes automatically once the editable M33 source and database migrations have been verified. See [deployment setup](docs/DEPLOY.md).

@@ -2,6 +2,16 @@
 
 Use a Cloudflare account with Workers Free and D1, Node.js 24 and the version of Wrangler locked in this project. One Worker serves both static assets and the API. A workers.dev subdomain is sufficient. Keep paid upgrades disabled. The free plan has request, database and CPU limits. Check [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) and [D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/).
 
+## GitHub Actions
+
+[The workflow](../.github/workflows/apexpaper.yml) tests pushes to main, pull requests targeting main and manual runs. It uses Node 24, the npm lockfile, local D1, a Worker dry run and Chromium. Manual runs and pull requests only run checks.
+
+**Recovery hold.** Keep automatic deployment off while main contains M24. First restore and verify the M33 source and production migration history. Review any schema change for compatibility with the running Worker. A failed Worker deployment does not roll back migrations.
+
+1. In [Actions secrets](https://github.com/lmac2019/ApexPaper/settings/secrets/actions), set repository secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Scope the token to the target account with Workers Scripts Edit and D1 Edit. Keep application authentication secrets in Cloudflare.
+2. After recovery and successful checks, set [repository variable](https://github.com/lmac2019/ApexPaper/settings/variables/actions) `APEXPAPER_AUTO_DEPLOY` to `true`. The next successful main push builds the tested commit, checks the branch tip, applies remote migrations, deploys the Worker and checks /api/me. Deployment jobs run one at a time.
+3. Review [Actions runs](https://github.com/lmac2019/ApexPaper/actions/workflows/apexpaper.yml). Delete the variable to stop future deployments. For an incident, check migration compatibility before rolling back the Worker in Cloudflare.
+
 ## Existing deployment
 
 [ApexPaper](https://apexpaper.tradepractice.workers.dev) is deployed as the `apexpaper` Worker. The checked-in D1 binding targets its production database. Market data is the default feed. Replay uses a separate D1 table added by migration 0003. Migration 0004 adds queued Market orders and a settlement trigger. Apply 0005_profiles.sql before publishing the profile and rankings routes. Apply 0006_ranking_consent.sql before deploying public portfolio values. Existing users must explicitly rejoin before their total value can appear. Apply 0007_public_history.sql before deploying trade history sharing. Existing rankings remain visible and trade histories stay private by default. The authentication secret is stored on Cloudflare. Only sign-in by email and password is currently configured.
