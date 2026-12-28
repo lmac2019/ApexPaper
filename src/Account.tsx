@@ -115,6 +115,7 @@ export function Account({
         return
       }
       client.clear()
+      if (path === 'sign-out') window.history.replaceState(null, '', location.pathname + location.search)
       location.reload()
     } catch (err) {
       setError((err as Error).message)

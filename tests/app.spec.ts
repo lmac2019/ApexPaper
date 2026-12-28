@@ -93,6 +93,7 @@ test('personal account, watchlist, buy and sell, chart, sign back in', async ({ 
   await page.getByLabel('Email', { exact: true }).fill(email)
   await page.getByLabel('Password', { exact: true }).fill(pass)
   await page.locator('form button[type=submit]').click()
+  await expect(page).not.toHaveURL(/#portfolio$/)
   await expect(page.locator('#theme')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.quote .star')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('tbody tr')).toHaveCount(2)
