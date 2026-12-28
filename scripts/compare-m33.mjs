@@ -169,6 +169,21 @@ async function inspect(mf, cookie, archived) {
         assert.equal(stock.overflow || total.overflow, false)
         const nav = (name) =>
           page.locator('nav button').filter({ hasText: name }).first().click({ timeout: 8000 })
+        if (account === 'cad') {
+          await page.locator('.accountSwitch').click({ timeout: 8000 })
+          for (const name of ['US Market', 'RBC GoSmart']) {
+            await page.locator('dialog button').filter({ hasText: name }).first().waitFor({ timeout: 8000 })
+          }
+          await page.keyboard.press('Escape')
+          for (const [label, symbol] of [
+            ['US · USD + FX', 'AAPL'],
+            ['Canada · CAD', 'RY.TO'],
+          ]) {
+            await page.getByRole('button', { name: label, exact: true }).click({ timeout: 8000 })
+            await page.locator('.ticket').filter({ hasText: symbol }).first().waitFor({ timeout: 8000 })
+            assert.equal((await screen()).overflow, false)
+          }
+        }
         await nav('Portfolio')
         await page.locator('.totalChart,.equity').first().waitFor({ state: 'attached', timeout: 8000 })
         await page

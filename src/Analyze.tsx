@@ -25,6 +25,7 @@ import './analyze.css'
 
 type Props = {
   feed: Feed
+  canadian?: boolean
   cadTrade?: (symbol: string, side: Side) => void
   paging?: Paging
   stocks: RankedStock[]
@@ -173,7 +174,18 @@ export function QuickTicket({
 export function Analyze(props: Props) {
   const tr = useText()
 
-  const { stocks, feed, refreshing, failed, refresh, select, save, portfolio, resume } = props
+  const {
+    canadian = false,
+    stocks,
+    feed,
+    refreshing,
+    failed,
+    refresh,
+    select,
+    save,
+    portfolio,
+    resume,
+  } = props
   const [type, setType] = useState<(typeof types)[number]>(resume?.type ?? 'All')
   const [annual, setAnnual] = useState(true)
   const [filter, setFilter] = useState(resume?.filter ?? '')
@@ -220,17 +232,17 @@ export function Analyze(props: Props) {
   const term = filter.trim().toLowerCase()
   const [query, setQuery] = useState('')
   useEffect(() => {
-    if (!props.cadTrade || !term) return
+    if (!canadian || !term) return
     const timer = setTimeout(() => setQuery(term), 300)
     return () => clearTimeout(timer)
-  }, [!!props.cadTrade, term])
+  }, [canadian, term])
   const remote = useQuery({
     queryKey: ['cad-matches', term],
-    enabled: !!props.cadTrade && term.length > 0 && query === term && term.length <= 60,
+    enabled: canadian && term.length > 0 && query === term && term.length <= 60,
     queryFn: () => api<RankedStock[]>('cad/matches?q=' + encodeURIComponent(term)),
     staleTime: 60000,
   })
-  const extras = props.cadTrade && term ? (remote.data ?? []) : []
+  const extras = canadian && term ? (remote.data ?? []) : []
   const found = new Set(extras.map((s) => s.symbol))
   const ranked = withIndexFundsFirst([...stocks.filter((s) => !found.has(s.symbol)), ...extras])
   const paging =
@@ -239,18 +251,18 @@ export function Analyze(props: Props) {
     (s) =>
       (type === 'All' ||
         type === s.type + 's' ||
-        (type === 'Bonds' && (props.cadTrade ? canadianBonds : bondFunds).includes(s.symbol))) &&
+        (type === 'Bonds' && (canadian ? canadianBonds : bondFunds).includes(s.symbol))) &&
       (found.has(s.symbol) ||
         [s.name, s.symbol, indexNames[s.symbol]].some((text) => text?.toLowerCase().includes(term))),
   )
-  const bondView = !props.cadTrade && type === 'Bonds' && feed === 'market'
+  const bondView = !canadian && type === 'Bonds' && feed === 'market'
   const historical = sort?.column === 'week' || sort?.column === 'year'
   const ordered = sort && !historical ? sorted(matches, sort) : matches
   const { history, waiting, errors } = useHistories(
     feed,
     ranked,
     bondView ? [] : historical ? matches : ordered.slice(0, limit),
-    !!props.cadTrade,
+    canadian,
   )
   const sorting = historical && waiting.size > 0
   const rows = (historical && !sorting ? sorted(matches, sort, history) : ordered).slice(0, limit)
@@ -324,7 +336,7 @@ export function Analyze(props: Props) {
           </select>
         )}
       </div>
-      {props.cadTrade && term && (
+      {canadian && term && (
         <small role="status">
           {tr(
             remote.isError
@@ -448,7 +460,7 @@ export function Analyze(props: Props) {
                         </div>
                       </td>
                       <td>
-                        {props.cadTrade ? 'C' : ''}
+                        {canadian ? 'C' : ''}
                         {usd(price)}
                       </td>
                       {periods.map((key) => {

@@ -799,7 +799,7 @@ test('CAD account opens once and reviews Canadian and US fees on mobile', async 
   await page.getByRole('button', { name: 'My account' }).click()
   await page.getByRole('button', { name: /RBC GoSmart/ }).click()
   await expect(page.getByText('C$100,000.00').first()).toBeVisible()
-  await page.getByText('Open paper account').click()
+  await expect(page.locator('.accountSwitch')).toContainText('Switch account')
   await page.getByText('Compare US currency conversion costs').click()
   await page.getByLabel('Trade amount (USD)').fill('25000')
   await expect(page.locator('.cadFx')).toContainText('C$400.00')
@@ -813,8 +813,13 @@ test('CAD account opens once and reviews Canadian and US fees on mobile', async 
   await page.getByText('Review order').click()
   await expect(page.locator('dialog')).toContainText('C$0.00')
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'AAPL', exact: true }).click()
+  await page.getByRole('button', { name: 'US · USD + FX', exact: true }).click()
   await expect(page.getByText('C$99,857.70')).toBeVisible()
+  await page.getByRole('button', { name: 'Max', exact: true }).click()
+  await expect(page.locator('#qty')).toHaveValue('706')
+  await page.getByRole('button', { name: 'Add one share' }).click()
+  await expect(page.getByText('Insufficient cash.')).toBeVisible()
+  await page.locator('#qty').fill('1')
   await page.getByText('Review order').click()
   await expect(page.locator('dialog')).toContainText('C$2.30')
   await expect(page.locator('dialog')).toContainText('US$100.00')
@@ -895,6 +900,14 @@ test('CAD navigation keeps Analyze, order reviews, history and portfolio separat
         symbol: new URL(route.request().url()).searchParams.get('symbol'),
         currency: 'CAD',
         exchange: 'TOR',
+        ...(route.request().url().includes('AAPL')
+          ? {
+              currency: 'USD',
+              exchange: 'NMS',
+              name: 'Apple',
+              fx: { rate: 14000, date: '2026-12-24', previous: 13900 },
+            }
+          : {}),
         eligible: true,
         open: 10500,
         low: 10500,
@@ -907,10 +920,33 @@ test('CAD navigation keeps Analyze, order reviews, history and portfolio separat
     }),
   )
   await register(page, randomUUID() + '@example.com')
-  await button('GoSmart · CAD').click()
+  await page.route('**/api/active?feed=market', (route) =>
+    route.fulfill({ json: [{ ...row, symbol: 'AAPL', name: 'Apple' }] }),
+  )
+  await page.route('**/api/discover?*', (route) =>
+    route.fulfill({ json: { stocks: [], more: false, moreStocks: false } }),
+  )
+  await page.route('**/api/performance?*', (route) =>
+    route.fulfill({ json: [{ symbol: 'AAPL', month: [9900], annual: [9900], year: 9000, week: 10000 }] }),
+  )
+  await page.getByRole('button', { name: /Open CAD account/ }).click()
+  await page.getByRole('button', { name: /RBC GoSmart/ }).click()
   await button('Analyze').click()
   await expect(page).toHaveURL(/#cad\/analyze$/)
   await expect(page.locator('.performance')).toContainText('C$110.00')
+  await button('US · USD + FX').click()
+  await expect(button('Buy AAPL')).toBeVisible()
+  await expect(page.locator('.performance')).not.toContainText('C$110.00')
+  await expect(page.locator('.performance')).toContainText('10.00%')
+  await button('Buy AAPL').click()
+  await button('Review order').click()
+  await expect(page.locator('dialog')).toContainText('US$110.00')
+  await expect(page.locator('dialog')).toContainText('C$2.53')
+  await expect(page.locator('dialog')).toContainText('C$-156.53')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await button('Canada · CAD').click()
+  await expect(button('Sell RY.TO')).toBeVisible()
   await button('Bonds').click()
   await button('Buy ZAG.TO').click()
   await button('Review order').click()
@@ -937,7 +973,8 @@ test('CAD navigation keeps Analyze, order reviews, history and portfolio separat
   await button('Rankings').click()
   await expect(page.getByText('Private CAD account')).toBeVisible()
   await expect(page.getByText('Rankings use your USD Market account only.')).toBeVisible()
-  await button('Practice · USD').click()
+  await page.locator('.accountSwitch').click()
+  await page.locator('dialog .accountChoice').filter({ hasText: 'Practice' }).click()
   await expect(page.locator('.cad')).toHaveCount(0)
   await expect(page.locator('.summary')).toContainText('$100,000.00')
 })

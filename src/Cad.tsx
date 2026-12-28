@@ -1,3 +1,4 @@
+import { ShareInput } from './Trade'
 import { tradePeriod } from './equity'
 import { TotalChart } from './TotalChart'
 import { List } from './List'
@@ -11,8 +12,8 @@ import { api, client, quoteOptions } from './api'
 import { useText } from './i18n'
 import { createPortal } from 'react-dom'
 import { Modal, Pair, Search } from './ui'
-import { cadDayChange, cadStart, settleUsd, usListing, type CadBook } from '../cad'
-import { usd, percent, type RankedStock, type Side, type Period, type Quote } from '../shared'
+import { cadDayChange, cadStart, maxUsdShares, settleUsd, usListing, type CadBook } from '../cad'
+import { usd, percent, type Profile, type RankedStock, type Side, type Period, type Quote } from '../shared'
 import './cad.css'
 const money = (n: number) =>
   'C$' + (n / 100).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -59,7 +60,10 @@ export function Cad({
   })
   const open = useMutation({
     mutationFn: () => api('cad/open', {}),
-    onSuccess: () => client.invalidateQueries({ queryKey: key }),
+    onSuccess: () => {
+      client.setQueryData<Profile>(['me'], (old) => old && { ...old, hasCad: true })
+      return client.invalidateQueries({ queryKey: key })
+    },
   })
   const b = account.data?.account
   return (
@@ -119,7 +123,7 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
     [sell, side] = useState(false),
     [review, set] = useState<Review | null>(null),
     [message, say] = useState('')
-  const [venue, setVenue] = useState<'cad' | 'market'>(() => (usListing(symbol) ? 'market' : 'cad'))
+  const venue = usListing(symbol) ? 'market' : 'cad'
   const [resume, setResume] = useState<BrowsePosition>()
   const [quick, setQuick] = useState(false)
   useEffect(() => {
@@ -130,13 +134,13 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
   const markets = page === 'Markets'
   const [showTotal, setTotal] = useState(false)
   const ranking = useQuery({
-    queryKey: ['cadActive'],
+    queryKey: ['cadActive', venue],
     enabled: page === 'Analyze' || markets,
-    refetchInterval: () => refreshDelay('cad', auto && markets),
-    queryFn: () => api<RankedStock[]>('cad/active'),
+    refetchInterval: () => refreshDelay(venue, auto && markets),
+    queryFn: () => api<RankedStock[]>(venue === 'cad' ? 'cad/active' : 'active?feed=market'),
     staleTime: 60000,
   })
-  const listings = useListings(ranking.data ?? [], true, true)
+  const listings = useListings(ranking.data ?? [], true, venue === 'cad')
   const [period, setPeriod] = useState<Period>('1D')
   const [selected, setSelected] = useState<string[]>([])
   const stock = useQuery({
@@ -187,6 +191,13 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
   const qty = Number(shares) * (sell ? -1 : 1)
   const amount = Math.abs(qty) * (q?.price ?? 0)
   const us = usListing(symbol)
+  const max = sell
+    ? Math.min(1_000_000, held)
+    : !q?.price
+      ? 0
+      : us
+        ? maxUsdShares(b.cash, q.price, q.fx?.rate ?? 0)
+        : Math.min(1_000_000, Math.floor(b.cash / q.price))
   const valid =
     /^[1-9]\d{0,6}$/.test(shares) &&
     Math.abs(qty) <= 1000000 &&
@@ -208,16 +219,27 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
       await Promise.all([client.invalidateQueries({ queryKey: ['cad', owner] }), stock.refetch()])
     },
   })
+  function switchVenue(next: 'market' | 'cad') {
+    if (next === venue) return
+    selectSymbol(next === 'market' ? 'AAPL' : 'RY.TO')
+  }
   function choose(s: string, action?: Side, time?: number) {
-    setTotal(false)
+    selectSymbol(s, action, time)
     if (!action) go('Markets')
+  }
+  function selectSymbol(s: string, action?: Side, time?: number) {
+    if (usListing(s) !== usListing(symbol)) {
+      setSelected([])
+      setResume(undefined)
+    }
+    setTotal(false)
     setQuick(!!action)
     setPeriod(tradePeriod(time))
     pick(s)
     try {
       localStorage.setItem('apex-cad-symbol', s)
     } catch {}
-    setVenue(usListing(s) ? 'market' : 'cad')
+    set(null)
     side(action === 'Sell')
     say('')
     setShares('1')
@@ -242,7 +264,7 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
       }}
     />
   )
-  const ticket = (
+  const ticket = (id: string) => (
     <>
       {' '}
       <h2>
@@ -268,16 +290,16 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
             aria-pressed={v === sell}
             onClick={() => {
               side(v)
+              setShares('1')
             }}
           >
             {tr(v ? 'Sell' : 'Buy')}
           </button>
         ))}
       </div>
-      <label>
-        {tr('Shares')} ({tr('Held')} {held})
-        <input inputMode="numeric" value={shares} onChange={(e) => setShares(e.target.value)} />
-      </label>
+      <small>{tr('GoSmart commission')} · C$0</small>
+      <ShareInput id={id} input={shares} set={setShares} owned={held} max={max} />
+      {valid && us && <Pair label={tr('USD order value')}>{priceLabel(symbol, amount)}</Pair>}
       {q?.fx && (
         <small>
           USD/CAD · {(q.fx.rate / 10000).toFixed(4)} · {q.fx.date}
@@ -286,6 +308,10 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
         </small>
       )}
       {valid && <Pair label={tr('Estimated FX fee')}>{money(settlement.fee)}</Pair>}
+      {valid && <Pair label={tr(sell ? 'Est. proceeds' : 'Est. cost')}>{money(settlement.total)}</Pair>}
+      {valid && Math.abs(qty) > max && (
+        <p role="alert">{tr(sell ? 'Not enough shares.' : 'Insufficient cash.')}</p>
+      )}
       {q && valid && <Pair label={tr('Cash after trade')}>{money(cash)}</Pair>}
       <button
         className="primary"
@@ -379,16 +405,27 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
     <>
       {searchSlot &&
         createPortal(
-          <Search feed={venue} select={choose} switchFeed={() => setVenue('market')} />,
+          <Search key={venue} feed={venue} select={choose} switchFeed={() => switchVenue('market')} />,
           searchSlot,
         )}
-      <div className="cadPicks" role="group" aria-label={tr('Trading market')}>
-        {(['cad', 'market'] as const).map((v) => (
-          <button key={v} aria-pressed={venue === v} onClick={() => setVenue(v)}>
-            {tr(v === 'cad' ? 'Canada · CAD' : 'US · USD + FX')}
-          </button>
-        ))}
-      </div>
+      {(markets || page === 'Analyze') && (
+        <>
+          <div className="cadPicks" role="group" aria-label={tr('Trading market')}>
+            {(['cad', 'market'] as const).map((v) => (
+              <button key={v} aria-pressed={venue === v} onClick={() => switchVenue(v)}>
+                {tr(v === 'cad' ? 'Canada · CAD' : 'US · USD + FX')}
+              </button>
+            ))}
+          </div>
+          <small>
+            {tr(
+              us
+                ? 'USD prices · CAD settlement · FX on each buy and sale'
+                : 'CAD settlement · No currency conversion',
+            )}
+          </small>
+        </>
+      )}
       <div className="card cadStats">
         {[
           [tr('Portfolio value'), total === null ? '—' : money(total)],
@@ -413,6 +450,8 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
       </div>
       {page === 'Analyze' && (
         <Analyze
+          key={venue}
+          canadian={venue === 'cad'}
           {...listings}
           feed="market"
           refreshing={ranking.isFetching}
@@ -443,6 +482,14 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
       {page === 'History' && history}
       {markets && (
         <>
+          {!showTotal && (
+            <button
+              className="link tradeJump"
+              onClick={() => document.querySelector('.layout .ticket')?.scrollIntoView({ block: 'center' })}
+            >
+              {tr('Buy')} / {tr('Sell')} ↓
+            </button>
+          )}
           <div className="layout">
             <List
               owner={owner}
@@ -506,29 +553,16 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
             ) : (
               <div className="card quote empty">{stock.error?.message ?? tr('Loading chart…')}</div>
             )}
+            {!showTotal && <section className="card ticket">{ticket('qty')}</section>}
           </div>
-          <div className="cadCols">
-            <div className="card">
-              <div className="cadPicks">
-                {['RY.TO', 'XEQT.TO', 'VFV.TO', 'SHOP.TO', 'AAPL', 'SPY'].map((s) => (
-                  <button key={s} onClick={() => choose(s)}>
-                    {s}
-                  </button>
-                ))}
-              </div>
-              {!showTotal && ticket}
-              <FxCosts />
-            </div>
-            <div>
-              {holdings}
-              {history}
-            </div>
-          </div>
+          {holdings}
+          {history}
+          <FxCosts />
         </>
       )}
       {quick && !review && (
         <Modal title={tr(sell ? 'Sell' : 'Buy') + ' · ' + symbol} close={() => setQuick(false)}>
-          <div className="cadQuick">{ticket}</div>
+          <div className="cadQuick">{ticket('quickQty')}</div>
         </Modal>
       )}
       {message && !markets && !quick && <p role="status">{message}</p>}

@@ -332,22 +332,14 @@ function Dashboard({ profile }: { profile: Profile }) {
       </header>
       <main className="wrap">
         {user && (
-          <div className="accountSwitch">
-            <button
-              aria-pressed={!cadSelected}
-              onClick={() => go(page === 'CAD' ? cadPage : 'Markets', true)}
-            >
-              {label} · USD
-            </button>
-            <button
-              aria-pressed={cadSelected}
-              onClick={() =>
-                goCad(page === 'Portfolio' || page === 'History' || page === 'Analyze' ? page : 'Markets')
-              }
-            >
-              GoSmart · CAD
-            </button>
-          </div>
+          <button className="accountSwitch" aria-haspopup="dialog" onClick={() => open(true)}>
+            <span aria-hidden="true">⇄</span>
+            <span>
+              <small>{cadSelected ? 'CAD · RBC GoSmart' : 'USD · ' + label}</small>
+              <strong>{tr(profile.hasCad || cadSelected ? 'Switch account' : '+ Open CAD account')}</strong>
+            </span>
+            <span aria-hidden="true">⌄</span>
+          </button>
         )}
         {page === 'CAD' ? (
           <Cad
@@ -364,9 +356,6 @@ function Dashboard({ profile }: { profile: Profile }) {
           <section className="card empty">
             <h2>{tr('Private CAD account')}</h2>
             <p>{tr('Rankings use your USD Market account only.')}</p>
-            <button className="link" onClick={() => open(true)}>
-              {tr('Switch account')}
-            </button>
           </section>
         ) : page === 'Rankings' ? (
           <Rankings published={profile.published} settings={() => open(true)} />
@@ -648,6 +637,23 @@ function Dashboard({ profile }: { profile: Profile }) {
       {account && (
         <Account
           profile={profile}
+          current={cadSelected ? 'cad' : feed}
+          switchAccount={(next) => {
+            open(false)
+            const destination =
+              page === 'CAD' ? cadPage : page === 'Rankings' || page === 'Replay' ? 'Markets' : page
+            if (next === 'cad') return goCad(destination)
+            if (next !== feed) {
+              setFeed(next)
+              remember('trading-feed', next)
+              change(recall(next + '-symbol') || 'NVDA')
+              setPeriod('1D')
+              setSelected([])
+              setTotal(false)
+              setBrowse(undefined)
+            }
+            go(destination, true)
+          }}
           advanced={(p) => {
             open(false)
             go(p)

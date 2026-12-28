@@ -156,39 +156,7 @@ export function Trade({
         ))}
       </div>
       {market && rule.fields}
-      <div>
-        <div className="spread">
-          <label htmlFor="qty">{tr('Shares')}</label>
-          <span className="dim">
-            {owned}
-            {tr(' owned')}
-          </span>
-        </div>
-        <div className="stepper row">
-          <button aria-label={tr('Subtract one share')} onClick={() => set(String(Math.max(0, shares - 1)))}>
-            <Minus className="i" />
-          </button>
-          <input
-            id="qty"
-            inputMode="numeric"
-            value={input}
-            onChange={(e) => {
-              if (/^\d{0,7}$/.test(e.target.value)) set(e.target.value)
-            }}
-          />
-          <button aria-label={tr('Add one share')} onClick={() => set(String(shares + 1))}>
-            <Plus className="i" />
-          </button>
-        </div>
-        <div className="chips">
-          {[5, 10, 25].map((n) => (
-            <button key={n} onClick={() => set(String(shares + n))}>
-              +{n}
-            </button>
-          ))}
-          <button onClick={() => set(String(max))}>{tr('Max')}</button>
-        </div>
-      </div>
+      <ShareInput input={input} set={set} owned={owned} max={max} />
       <div className="details">
         <Pair label={replay ? tr('Day close') : tr('Last price')}>{price ? usd(price) : '—'}</Pair>
         <Pair label={tr('Buying power')}>{usd(cash)}</Pair>
@@ -313,5 +281,57 @@ export function Trade({
         </Modal>
       )}
     </section>
+  )
+}
+
+export function ShareInput({
+  id = 'qty',
+  input,
+  set,
+  owned,
+  max,
+}: {
+  id?: string
+  input: string
+  set: (value: string) => void
+  owned: number
+  max: number
+}) {
+  const tr = useText()
+  const shares = Number(input)
+  return (
+    <div>
+      <div className="spread">
+        <label htmlFor={id}>{tr('Shares')}</label>
+        <span className="dim">
+          {owned}
+          {tr(' owned')}
+        </span>
+      </div>
+      <div className="stepper row">
+        <button aria-label={tr('Subtract one share')} onClick={() => set(String(Math.max(0, shares - 1)))}>
+          <Minus className="i" />
+        </button>
+        <input
+          id={id}
+          inputMode="numeric"
+          value={input}
+          onChange={(e) => {
+            if (/^\d{0,7}$/.test(e.target.value)) set(e.target.value)
+          }}
+        />
+        <button aria-label={tr('Add one share')} onClick={() => set(String(shares + 1))}>
+          <Plus className="i" />
+        </button>
+      </div>
+      <div className="chips">
+        {[5, 10, 25].map((n) => (
+          <button key={n} onClick={() => set(String(shares + n))}>
+            +{n}
+          </button>
+        ))}
+        <button onClick={() => set(String(max))}>{tr('Max')}</button>
+      </div>
+    </div>
   )
 }

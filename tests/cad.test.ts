@@ -1,4 +1,4 @@
-import { settleUsd } from '../cad'
+import { maxUsdShares, settleUsd } from '../cad'
 import { sessionRates, priorRate } from '../worker/fx'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -204,4 +204,21 @@ test('CAD basis, partial disposal, realized returns and session changes use actu
     ).history.length,
     60,
   )
+})
+
+test('GoSmart Max checks both FX thresholds, cent rounding and the share cap', () => {
+  for (const rate of [14000, 13753]) {
+    for (const price of [100, 9999, 10000]) {
+      for (const target of [2_500_000, 6_000_000]) {
+        const count = Math.ceil(target / price)
+        const cash = settleUsd(count * price, rate, false).total
+        assert.equal(maxUsdShares(cash, price, rate), count)
+        let expected = count - 1
+        while (settleUsd(expected * price, rate, false).total >= cash) expected--
+        assert.equal(maxUsdShares(cash - 1, price, rate), expected)
+      }
+    }
+  }
+  assert.equal(maxUsdShares(10_000_000, 1, 14000), 1_000_000)
+  assert.equal(maxUsdShares(10_000_000, 10000, 0), 0)
 })

@@ -22,11 +22,34 @@ export type CadBook = {
 export type SessionFx = { rate: number; date: string; previous: number }
 export const usListing = (symbol: string) => !symbol.includes('.')
 
+const fxTiers = [
+  { min: 6_000_000, points: 145 },
+  { min: 2_500_000, points: 160 },
+  { min: 1, points: 230 },
+]
+
+// The lower spread at each threshold can make a larger order cheaper.
+// Search each tier separately and allow one cent for the two rounded components.
+export function maxUsdShares(cash: number, price: number, rate: number) {
+  if (!price || !rate) return 0
+  let upper = 10_000_000_000
+  for (const { min, points } of fxTiers) {
+    const limit = Math.floor(((cash + 1) * 10000) / ((rate + points) * price))
+    let shares = Math.min(1_000_000, Math.floor(upper / price), limit)
+    while (shares * price >= min) {
+      if (settleUsd(shares * price, rate, false).total <= cash) return shares
+      shares--
+    }
+    upper = min - 1
+  }
+  return 0
+}
+
 // Amounts are cents. M33 estimates a CAD spread per USD traded, on each side.
 export function settleUsd(usd: number, rate: number, sell: boolean) {
   if (!Number.isSafeInteger(usd) || usd < 1 || usd > 10_000_000_000) throw new RangeError('USD amount')
   if (!Number.isSafeInteger(rate) || rate < 5000 || rate > 30000) throw new RangeError('FX rate')
-  const points = usd < 2_500_000 ? 230 : usd < 6_000_000 ? 160 : 145
+  const { points } = fxTiers.find((tier) => usd >= tier.min)!
   const fee = Math.round((usd * points) / 10000)
   const principal = Math.round((usd * rate) / 10000)
   return { fee, points, principal, total: principal + (sell ? -fee : fee) }

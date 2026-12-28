@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { api, client } from './api'
 import { Modal, Pair } from './ui'
-import type { Profile, Usage, Language } from '../shared'
+import type { Profile, Usage, Language, Feed } from '../shared'
 
 function UsagePanel() {
   const tr = useText()
@@ -52,11 +52,15 @@ function UsagePanel() {
 export function Account({
   profile,
   close,
+  current,
+  switchAccount,
   advanced,
 }: {
   profile: Profile
   close: () => void
-  advanced: (page: 'CAD' | 'History' | 'Replay') => void
+  current: Feed | 'cad'
+  switchAccount: (next: Feed | 'cad') => void
+  advanced: (page: 'History' | 'Replay') => void
 }) {
   const tr = useText()
 
@@ -128,6 +132,24 @@ export function Account({
     void run(create ? 'sign-up/email' : 'sign-in/email', fields)
   }
   const { user } = profile
+  async function select(next: Feed | 'cad') {
+    if (!user || busy || current === next) return
+    if (next === 'cad' && !profile.hasCad) {
+      setBusy(true)
+      setError('')
+      try {
+        await api('cad/open', {})
+        client.setQueryData<Profile>(['me'], (old) => old && { ...old, hasCad: true })
+        await client.invalidateQueries({ queryKey: ['cad', user.id] })
+      } catch (err) {
+        setError((err as Error).message)
+        return
+      } finally {
+        setBusy(false)
+      }
+    }
+    switchAccount(next)
+  }
   return (
     <Modal
       title={user ? tr('My account') : create ? tr('Create account') : tr('Sign in')}
@@ -136,9 +158,36 @@ export function Account({
     >
       {user ? (
         <>
-          <button className="link" disabled={busy} onClick={() => advanced('CAD')}>
-            RBC GoSmart · {tr('CAD simulator')} →
-          </button>
+          <section>
+            <h3>{tr('Trading accounts')}</h3>
+            {(
+              [
+                ['market', tr('US Market'), 'USD · ' + tr('United States')],
+                ['cad', 'RBC GoSmart', profile.hasCad ? 'CAD · ' + tr('Canada') : 'CAD · C$100,000'],
+                ['practice', tr('Practice'), 'USD · ' + tr('Simulated prices')],
+              ] as const
+            ).map(([id, title, subtitle]) => (
+              <button
+                className="accountChoice"
+                key={id}
+                disabled={busy || current === id}
+                aria-current={current === id}
+                onClick={() => void select(id)}
+              >
+                <span>
+                  {title}
+                  <small>{subtitle}</small>
+                </span>
+                <strong>
+                  {current === id
+                    ? tr('✓ Active')
+                    : id === 'cad' && !profile.hasCad
+                      ? tr('+ Open account')
+                      : tr('Switch')}
+                </strong>
+              </button>
+            ))}
+          </section>
           <form className="profile-form" onSubmit={save}>
             <label>
               {tr('Display name')}

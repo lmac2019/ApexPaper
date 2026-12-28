@@ -1,5 +1,4 @@
 .cad {
-  max-width: 960px;
   margin: 32px auto;
   overflow-wrap: anywhere;
 }
@@ -71,32 +70,35 @@
   padding: 14px 0;
   font-size: 14px;
 }
-@media (min-width: 760px) {
-  .cadCols {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 18px;
-    align-items: start;
-  }
+.accountSwitch,
+.accountChoice {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  border-radius: 12px;
+  padding: 10px 14px;
 }
 .accountSwitch {
-  display: flex;
-  width: fit-content;
-  max-width: 100%;
   margin: 16px auto 0;
-  padding: 4px;
-  border: 1px solid var(--edge);
-  border-radius: 12px;
-}
-.accountSwitch button {
-  padding: 9px 12px;
-  font-size: 13px;
-  border-radius: 8px;
-  color: var(--muted);
-}
-.accountSwitch button[aria-pressed='true'] {
   color: white;
   background: var(--blue);
+}
+.accountSwitch small,
+.accountChoice small {
+  display: block;
+  color: inherit;
+  font-weight: 400;
+}
+.accountChoice {
+  width: 100%;
+  margin: 8px 0;
+  border: 1px solid var(--edge);
+}
+.accountChoice[aria-current='true'] {
+  color: var(--blue);
+  border-color: currentColor;
 }
 .cadFill {
   display: block;

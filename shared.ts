@@ -72,6 +72,7 @@ export type Portfolio = {
   orders?: MarketOrder[]
 }
 export type Profile = {
+  hasCad?: boolean
   user: null | { name: string; email: string; id: string }
   language: Language
   published: boolean

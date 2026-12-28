@@ -868,10 +868,12 @@ dialog p {
     height: 22px;
   }
 }
+.tradeJump,
 #jump {
   display: none;
 }
 @media (max-width: 960px) {
+  .tradeJump,
   #jump {
     display: flex;
   }
@@ -1605,20 +1607,6 @@ code {
 }
 .cad .layout .list select {
   margin: 0;
-}
-@media (min-width: 961px) {
-  .cad .layout {
-    grid-template-columns: minmax(294px, 1fr) minmax(0, 2.6fr);
-  }
-}
-@media (max-width: 960px) {
-  .cad .layout {
-    display: flex;
-    flex-direction: column;
-  }
-  .cad .layout .list {
-    order: 2;
-  }
 }
 .layout .listItem .spark {
   display: block;
