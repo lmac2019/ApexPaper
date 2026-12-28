@@ -31,16 +31,36 @@ export function TotalChart({
   refresh: () => void
 }) {
   const tr = useText()
-  const anchor = account === 'cad' ? 'XIU.TO' : 'SPY'
-  const ids = [anchor, ...ledger.trades.map((t) => t.symbol)]
+  const end = Date.now()
+  const days = { '1D': 1, '1W': 7, '1M': 31, '3M': 93, '1Y': 366, '5Y': 1827, All: Infinity }
+  const earliest = period === '1D' && account !== 'practice' ? 0 : end - days[period] * 86400000
+  const ids = [...new Set(ledger.trades.map((t) => t.symbol))].sort()
   const history = useSeries(account, period, ids, 'equity', auto)
-  const clock = history.data[anchor] ?? Object.values(history.data).find((points) => points.length)
+  const start =
+    earliest || Math.min(end, ...Object.values(history.data).map((points) => points[0]?.time ?? end))
+  const delay =
+    account === 'practice'
+      ? 0
+      : period === '1D'
+        ? 300000
+        : period === '1W'
+          ? 900000
+          : period === '1M'
+            ? 3600000
+            : 23400000
+  if (!ids.length)
+    return (
+      <section className="card quote totalChart">
+        <h2>{tr('Portfolio value over time')}</h2>
+        {tr('Your value history starts with your first trade.')}
+      </section>
+    )
   function reload() {
     history.refresh()
     refresh()
   }
   if (history.pending) return <section className="card quote empty">{tr('Loading chart…')}</section>
-  if (value === null || !clock?.length)
+  if (value === null)
     return (
       <section className="card quote empty">
         {tr('History unavailable')}
@@ -56,14 +76,8 @@ export function TotalChart({
         </button>
       </section>
     )
-  const start = clock[0].time
-  const end = Math.max(
-    start + 1,
-    clock.at(-1)!.time,
-    ...ledger.trades.map((t) => t.quoteTime),
-    ...(ledger.income ?? []).map((c) => c.credited),
-  )
-  const { points, missing } = equityHistory(ledger, history.data, start, end, value)
+  const { points, missing } = equityHistory(ledger, history.data, start, end, value, delay)
+  const incomplete = missing || ids.some((id) => !history.data[id]?.length)
   const prices = points.map((p) => p.price)
   const q: Quote = {
     symbol: 'Total',
@@ -85,9 +99,10 @@ export function TotalChart({
   return (
     <Chart
       total
+      totalDelay={delay}
       feed={account}
       q={q}
-      trades={ledger.trades}
+      trades={ledger.trades.map((t) => ({ ...t, quoteTime: t.created }))}
       pending={[]}
       period={period}
       selected={selected}
@@ -101,7 +116,7 @@ export function TotalChart({
         if (!auto) reload()
       }}
       refresh={reload}
-      stale={history.error || missing}
+      stale={history.error || incomplete}
       saved={false}
       onSave={() => {}}
     />

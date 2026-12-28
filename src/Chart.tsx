@@ -1,3 +1,4 @@
+import { useSeries } from './series'
 import { refreshDelay } from './marketCalendar'
 import { FundPanel } from './Funds'
 import { bonds } from '../income'
@@ -39,7 +40,7 @@ const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFra
 type Line = { label: string; color: string; points: Point[] }
 export const seriesStyle = (color: string) => ({ '--series': color }) as CSSProperties
 export function normalize(points: Point[]) {
-  return points.map((p) => ({ time: p.time, price: p.price / points[0].price - 1 }))
+  return points.map((p) => ({ ...p, price: p.price / points[0].price - 1 }))
 }
 // Find the nearest observation for the crosshair, including non-trading gaps.
 function nearest(points: Point[], time: number) {
@@ -311,23 +312,30 @@ export function Plot({
                 strokeDasharray="3 4"
               />
             ))}
-        {!compared && (
+        {!compared && !points.some((p) => p.gap) && (
           <polygon points={'0,' + h + ' ' + path(lines[0]) + ' ' + right + ',' + h} fill="url(#area)" />
         )}
         {lines
           .slice()
           .reverse()
-          .map((line) => (
-            <polyline
-              key={tr(line.label)}
-              points={path(line)}
-              stroke={line.color}
-              fill="none"
-              strokeWidth={line === lines[0] ? 2.2 : 1.7}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          ))}
+          .flatMap((line) => {
+            const groups: Point[][] = [[]]
+            for (const point of line.points) {
+              if (point.gap) groups.push([])
+              groups.at(-1)!.push(point)
+            }
+            return groups.map((segment, i) => (
+              <polyline
+                key={tr(line.label) + i}
+                points={path({ ...line, points: segment })}
+                stroke={line.color}
+                fill="none"
+                strokeWidth={line === lines[0] ? 2.2 : 1.7}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            ))
+          })}
         <circle cx={right} cy={y(points.at(-1)!.price)} r="8" fill={color} opacity=".16" />
         <circle cx={right} cy={y(points.at(-1)!.price)} r="4" fill={color} />
         {pending.map((o, i) => {
@@ -486,6 +494,7 @@ export function Plot({
 }
 
 type ChartProps = {
+  totalDelay?: number
   total?: boolean
   feed: Feed | 'cad'
   q: Quote
@@ -505,6 +514,7 @@ type ChartProps = {
   onSave: (symbol: string) => void
 }
 export function Chart({
+  totalDelay = 0,
   total = false,
   feed,
   q,
@@ -530,31 +540,36 @@ export function Chart({
       ? [
           { ...defaultBenchmarks[0], symbol: 'XEQT.TO', label: 'XEQT' },
           { ...defaultBenchmarks[1], symbol: 'VFV.TO', label: 'VFV · S&P 500' },
-          { ...defaultBenchmarks[2], symbol: 'ZNQ.TO', label: 'ZNQ · Nasdaq 100' },
+          { ...defaultBenchmarks[2], symbol: 'ZNQ.TO', label: 'ZNQ · Nasdaq-100' },
         ]
       : defaultBenchmarks
   const fund = feed === 'market' && q.isETF && q.currency === 'USD'
   const [mode, setMode] = useState(fund && bonds[q.symbol] ? 'Total return' : 'Price')
   const priceView = !fund || mode === 'Price'
   const others = !priceView ? [] : benchmarks.filter((b) => selected.includes(b.symbol))
+  const history = useSeries(feed, period, total ? others.map((b) => b.symbol) : [], 'equity', polling)
   const comparisons = useQueries({
-    queries: others.map((b) => ({
+    queries: (total ? [] : others).map((b) => ({
       ...quoteOptions(feed, b.symbol, period),
       refetchInterval: () => refreshDelay(feed, polling),
     })),
   })
   const lines: Line[] = [{ label: q.symbol, color: 'var(--blue)', points: q.points }]
   // Use the common time window. Never substitute a synthetic benchmark.
-  const ready = comparisons.flatMap((r, i) =>
-    r.data && !r.isError ? [{ ...others[i], points: r.data.points }] : [],
-  )
+  const ready = total
+    ? others.flatMap((b) =>
+        history.data[b.symbol]?.length ? [{ ...b, points: history.data[b.symbol] }] : [],
+      )
+    : comparisons.flatMap((r, i) => (r.data && !r.isError ? [{ ...others[i], points: r.data.points }] : []))
   const start = Math.max(q.points[0].time, ...ready.map((r) => r.points[0].time))
   // Keep the latest trade visible when the benchmark refresh trails the stock.
   const end = q.time
-  const common = [lines[0], ...ready].map((line) => ({
-    ...line,
-    points: line.points.filter((p) => p.time >= start && p.time <= end),
-  }))
+  const common = total
+    ? sharedBars(lines[0], ready, totalDelay)
+    : [lines[0], ...ready].map((line) => ({
+        ...line,
+        points: line.points.filter((p) => p.time >= start && p.time <= end),
+      }))
   const overlap = common.every((l) => l.points.length > 1)
   if (ready.length && overlap) {
     lines.splice(0, 1, ...common.map((l) => ({ ...l, points: normalize(l.points) })))
@@ -640,16 +655,18 @@ export function Chart({
         <>
           <div className="timeframe">
             <div className="range">
-              {periods.map((p) => (
-                <button
-                  key={tr(p)}
-                  aria-pressed={p === period}
-                  className={p === period ? 'active' : ''}
-                  onClick={() => setPeriod(p)}
-                >
-                  {tr(p)}
-                </button>
-              ))}
+              {periods
+                .filter((p) => !total || (p !== '3M' && p !== 'All' && (feed !== 'practice' || p !== '5Y')))
+                .map((p) => (
+                  <button
+                    key={tr(p)}
+                    aria-pressed={p === period}
+                    className={p === period ? 'active' : ''}
+                    onClick={() => setPeriod(p)}
+                  >
+                    {tr(p)}
+                  </button>
+                ))}
             </div>
             {period !== '1D' && (
               <small className="dates">{calendar.formatRange(lines[0].points[0].time, q.time)}</small>
@@ -668,10 +685,12 @@ export function Chart({
               </button>
             ))}
           </div>
-          {comparisons.some((r) => r.isError) && (
+          {(history.error || comparisons.some((r) => r.isError)) && (
             <small role="alert">{tr('Some benchmarks are unavailable.')}</small>
           )}
-          {comparisons.some((r) => r.isPending) && <small>{tr('Loading comparisons…')}</small>}
+          {(history.pending || comparisons.some((r) => r.isPending)) && (
+            <small>{tr('Loading comparisons…')}</small>
+          )}
           {ready.length > 0 && !overlap && <small>{tr('No overlapping data in this period.')}</small>}
           {lines.length > 1 && (
             <div className="legend">
@@ -723,4 +742,22 @@ export function Chart({
       )}
     </section>
   )
+}
+
+// Compare a portfolio and its benchmarks at the same instants. A historical
+// close is only observable once its bar ends. The latest quote is available now.
+function sharedBars(base: Line, benchmarks: Line[], delay: number): Line[] {
+  const result: Line[] = [base, ...benchmarks].map((line) => ({ ...line, points: [] }))
+  const cursors = benchmarks.map(() => -1)
+  for (const point of base.points) {
+    const cutoff = point.time - (point === base.points.at(-1) ? 0 : delay)
+    const matches = benchmarks.map(({ points }, i) => {
+      while (cursors[i] + 1 < points.length && points[cursors[i] + 1].time <= cutoff) cursors[i]++
+      return points[cursors[i]]
+    })
+    if (matches.some((p) => !p)) continue
+    result[0].points.push(point)
+    matches.forEach((mark, i) => result[i + 1].points.push({ ...point, price: mark.price }))
+  }
+  return result
 }

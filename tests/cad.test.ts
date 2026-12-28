@@ -171,7 +171,14 @@ test('CAD basis, partial disposal, realized returns and session changes use actu
     fee: 2300,
     requestId: 'a',
   }
-  const sale = { ...base, id: 2, quantity: -4, cash: base.cash + 60000, quoteTime: time + 86400000 }
+  const sale = {
+    ...base,
+    id: 2,
+    quantity: -4,
+    cash: base.cash + 60000,
+    created: time + 86400000,
+    quoteTime: time + 86400000,
+  }
   const b = cadLedger([base, sale], [])
   assert.deepEqual(b.holdings, [{ symbol: 'AAPL', shares: 6, basis: 85380 }])
   assert.equal(b.history[0].realized, 3080)

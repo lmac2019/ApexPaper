@@ -1,3 +1,4 @@
+import { tradePeriod } from './equity'
 import { TotalChart } from './TotalChart'
 import { List } from './List'
 import { refreshDelay } from './marketCalendar'
@@ -8,17 +9,10 @@ import { useMutation, useQueries, useQuery } from '@tanstack/react-query'
 import { Chart } from './Chart'
 import { api, client, quoteOptions } from './api'
 import { useText } from './i18n'
-import { Modal, Pair } from './ui'
+import { createPortal } from 'react-dom'
+import { Modal, Pair, Search } from './ui'
 import { cadDayChange, cadStart, settleUsd, usListing, type CadBook } from '../cad'
-import {
-  usd,
-  percent,
-  type RankedStock,
-  type Side,
-  type Period,
-  type Instrument,
-  type Quote,
-} from '../shared'
+import { usd, percent, type RankedStock, type Side, type Period, type Quote } from '../shared'
 import './cad.css'
 const money = (n: number) =>
   'C$' + (n / 100).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -29,7 +23,13 @@ function marketValue(q: Quote | undefined, shares: number) {
   return q.fx ? Math.round((q.price * shares * q.fx.rate) / 10000) : null
 }
 export type CadPage = 'Markets' | 'Analyze' | 'Portfolio' | 'History'
-type Polling = { page: CadPage; go: (page: CadPage) => void; auto: boolean; toggleAuto: () => void }
+type Polling = {
+  searchSlot: HTMLDivElement | null
+  page: CadPage
+  go: (page: CadPage) => void
+  auto: boolean
+  toggleAuto: () => void
+}
 type Review = {
   symbol: string
   price: number
@@ -42,6 +42,7 @@ type Review = {
 }
 
 export function Cad({
+  searchSlot,
   owner,
   login,
   auto,
@@ -92,29 +93,33 @@ export function Cad({
           {open.error?.message}
         </div>
       ) : (
-        <Desk go={go} page={page} auto={auto} toggleAuto={toggleAuto} b={b} owner={owner} />
+        <Desk
+          searchSlot={searchSlot}
+          go={go}
+          page={page}
+          auto={auto}
+          toggleAuto={toggleAuto}
+          b={b}
+          owner={owner}
+        />
       )}
     </section>
   )
 }
-function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; owner: string }) {
+function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; owner: string }) {
   const tr = useText()
-  const [symbol, pick] = useState('RY.TO'),
-    [input, type] = useState(''),
-    [term, search] = useState(''),
+  const [symbol, pick] = useState(() => {
+      try {
+        return localStorage.getItem('apex-cad-symbol') || 'RY.TO'
+      } catch {
+        return 'RY.TO'
+      }
+    }),
     [shares, setShares] = useState('1'),
     [sell, side] = useState(false),
     [review, set] = useState<Review | null>(null),
     [message, say] = useState('')
-  const [venue, setVenue] = useState<'cad' | 'market'>('cad')
-  const find = useQuery({
-    queryKey: ['cadSearch', venue, term],
-    enabled: !!term,
-    queryFn: () =>
-      api<Instrument[]>(
-        (venue === 'cad' ? 'cad/search?q=' : 'search?feed=market&q=') + encodeURIComponent(term),
-      ),
-  })
+  const [venue, setVenue] = useState<'cad' | 'market'>(() => (usListing(symbol) ? 'market' : 'cad'))
   const [resume, setResume] = useState<BrowsePosition>()
   const [quick, setQuick] = useState(false)
   useEffect(() => {
@@ -203,29 +208,20 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
       await Promise.all([client.invalidateQueries({ queryKey: ['cad', owner] }), stock.refetch()])
     },
   })
-  function choose(s: string, action?: Side) {
+  function choose(s: string, action?: Side, time?: number) {
     setTotal(false)
     if (!action) go('Markets')
     setQuick(!!action)
-    setPeriod('1D')
+    setPeriod(tradePeriod(time))
     pick(s)
-    search('')
-    type('')
+    try {
+      localStorage.setItem('apex-cad-symbol', s)
+    } catch {}
+    setVenue(usListing(s) ? 'market' : 'cad')
     side(action === 'Sell')
     say('')
     setShares('1')
   }
-  const exact = term.toUpperCase()
-  const direct =
-    venue === 'market'
-      ? /^[A-Z][A-Z0-9-]{0,11}$/.test(exact)
-        ? [exact]
-        : []
-      : /^[A-Z][A-Z0-9-]{0,11}$/.test(exact)
-        ? [exact + '.TO']
-        : /^[A-Z0-9][A-Z0-9-]{0,17}\.(TO|NE|CN|V)$/.test(exact)
-          ? [exact]
-          : []
   const ticket = (
     <>
       {' '}
@@ -340,7 +336,7 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
       {!b.history.length
         ? '—'
         : (markets ? b.history.slice(0, 5) : b.history).map((f) => (
-            <button className="cadFill" key={f.id} onClick={() => choose(f.symbol)}>
+            <button className="cadFill" key={f.id} onClick={() => choose(f.symbol, undefined, f.quoteTime)}>
               <strong>
                 {tr(f.quantity > 0 ? 'Buy' : 'Sell')} {Math.abs(f.quantity)} {f.symbol} ·{' '}
                 {priceLabel(f.symbol, f.price)}
@@ -361,6 +357,18 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
   )
   return (
     <>
+      {searchSlot &&
+        createPortal(
+          <Search feed={venue} select={choose} switchFeed={() => setVenue('market')} />,
+          searchSlot,
+        )}
+      <div className="cadPicks" role="group" aria-label={tr('Trading market')}>
+        {(['cad', 'market'] as const).map((v) => (
+          <button key={v} aria-pressed={venue === v} onClick={() => setVenue(v)}>
+            {tr(v === 'cad' ? 'Canada · CAD' : 'US · USD + FX')}
+          </button>
+        ))}
+      </div>
       <div className="card cadStats">
         {[
           [tr('Portfolio value'), total === null ? '—' : money(total)],
@@ -422,7 +430,7 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
               total={total}
               onTotal={() => {
                 setTotal(true)
-                setPeriod('1D')
+                setPeriod('1M')
                 window.scrollTo({ top: 0 })
               }}
               {...listings}
@@ -504,63 +512,13 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
           </div>
           <div className="cadCols">
             <div className="card">
-              <div className="cadPicks" role="group" aria-label={tr('Trading market')}>
-                {(['cad', 'market'] as const).map((v) => (
-                  <button key={v} aria-pressed={venue === v} onClick={() => setVenue(v)}>
-                    {tr(v === 'cad' ? 'Canada · CAD' : 'US · USD + FX')}
+              <div className="cadPicks">
+                {['RY.TO', 'XEQT.TO', 'VFV.TO', 'SHOP.TO', 'AAPL', 'SPY'].map((s) => (
+                  <button key={s} onClick={() => choose(s)}>
+                    {s}
                   </button>
                 ))}
               </div>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  search(input.trim())
-                }}
-              >
-                <label>
-                  {tr('Search symbol or company')}
-                  <input
-                    placeholder={venue === 'cad' ? 'RY.TO, ANTH.NE' : 'AAPL, SPY'}
-                    maxLength={60}
-                    value={input}
-                    onChange={(e) => type(e.target.value)}
-                  />
-                </label>
-                <button className="link">{tr('Search')}</button>
-              </form>
-              {term ? (
-                <div>
-                  {direct
-                    .filter((s) => !find.data?.some((r) => r.symbol === s))
-                    .map((direct) => (
-                      <button key={direct} className="link" onClick={() => choose(direct)}>
-                        {tr('Try ticker')} {direct}
-                      </button>
-                    ))}
-                  {find.data?.map((r) => (
-                    <div key={r.symbol}>
-                      <button className="link" onClick={() => choose(r.symbol)}>
-                        {r.symbol} · {r.name}
-                      </button>
-                    </div>
-                  ))}
-                  {find.isError ? (
-                    tr('Search unavailable.')
-                  ) : find.isFetching ? (
-                    '…'
-                  ) : !find.data?.length ? (
-                    <p>{tr('No matching companies.')}</p>
-                  ) : null}
-                </div>
-              ) : (
-                <div className="cadPicks">
-                  {['RY.TO', 'XEQT.TO', 'VFV.TO', 'SHOP.TO', 'AAPL', 'SPY'].map((s) => (
-                    <button key={s} onClick={() => choose(s)}>
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              )}
               {!showTotal && ticket}
               <FxCosts />
             </div>

@@ -79,13 +79,13 @@ export function cadDayChange(
   if (total === null) return null
   const day = 86400000
   const latest = Math.max(0, ...Array.from(marks.values(), (q) => q.time))
-  if (!latest) return book.holdings.length ? null : 0
+  if (!latest) return book.history.length ? null : 0
   const session = Math.floor(latest / day) * day
   const opening = new Map(book.holdings.map((p) => [p.symbol, p.shares]))
   let prior = book.cash
   for (const f of book.history) {
-    if (f.quoteTime < session) break
-    if (f.quoteTime >= session + day) return null
+    if (f.created < session) break
+    if (f.created >= session + day) return null
     prior += f.quantity > 0 ? f.settled : -f.settled
     opening.set(f.symbol, (opening.get(f.symbol) ?? 0) - f.quantity)
   }
@@ -93,11 +93,11 @@ export function cadDayChange(
     if (!shares) continue
     const q = marks.get(symbol)
     if (!q || q.marketState === 'unsupported') return null
-    const current = q.time >= session
-    const fx = usListing(symbol) ? (current ? q.fx?.previous : q.fx?.rate) : 10000
-    const price = current ? q.previous : q.price
+    if (q.time < session) return null
+    const fx = usListing(symbol) ? q.fx?.previous : 10000
+    const price = q.previous
     if (!price || !fx) return null
     prior += Math.round((price * shares * fx) / 10000)
   }
-  return total - prior
+  return prior > 0 ? total - prior : null
 }

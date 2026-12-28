@@ -119,7 +119,7 @@ export function Search({
   select,
   switchFeed,
 }: {
-  feed: Feed
+  feed: Feed | 'cad'
   select: (symbol: string) => void
   switchFeed: () => void
 }) {
@@ -149,7 +149,10 @@ export function Search({
   }, [value])
   const results = useQuery({
     queryKey: ['search', feed, term],
-    queryFn: () => api<Instrument[]>('search?feed=' + feed + '&q=' + encodeURIComponent(term)),
+    queryFn: () =>
+      api<Instrument[]>(
+        (feed === 'cad' ? 'cad/search?q=' : 'search?feed=' + feed + '&q=') + encodeURIComponent(term),
+      ),
     enabled: !!term && open,
     staleTime: 60000,
   })
@@ -208,7 +211,17 @@ export function Search({
                 ? tr('Search unavailable.')
                 : feed === 'practice'
                   ? tr('No match in the Practice list.')
-                  : tr('No US stocks or ETFs found.')}
+                  : feed === 'cad'
+                    ? tr('No matching companies.')
+                    : tr('No US stocks or ETFs found.')}
+              {feed === 'cad' && /^[A-Z0-9][A-Z0-9-]{0,17}(\.(TO|V|NE|CN))?$/i.test(term) && (
+                <button
+                  className="link"
+                  onClick={() => pick(term.toUpperCase() + (term.includes('.') ? '' : '.TO'))}
+                >
+                  {tr('Try ticker')} {term.toUpperCase()}
+                </button>
+              )}
               {feed === 'market' && /^[A-Z][A-Z0-9-]{0,11}$/i.test(term) && (
                 <button className="link" onClick={() => pick(term.toUpperCase())}>
                   {tr('Look up ')}

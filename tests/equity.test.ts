@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { equityHistory, usdDayChange } from '../src/equity'
+import { equityHistory, usdDayChange, tradePeriod } from '../src/equity'
 import { initialCash, type Fill, type Quote } from '../shared'
 import { marketOpenAt, refreshDelay } from '../src/marketCalendar'
 import { series, seriesInput } from '../worker/series'
@@ -14,7 +14,7 @@ const buy: Fill = {
   requestId: 'a',
   side: 'Buy',
 }
-const sale: Fill = { ...buy, price: 10100, shares: 1, quoteTime: 4, requestId: 'b', side: 'Sell' }
+const sale: Fill = { ...buy, price: 10100, shares: 1, quoteTime: 4, created: 4, requestId: 'b', side: 'Sell' }
 test('Total uses CAD settlement on both sides and retains historical holdings after a partial sale', () => {
   const ledger = {
     trades: [
@@ -41,7 +41,7 @@ test('Total omits unpriced holdings and accounts for income and reinvestment exa
   const income = [{ symbol: 'AAPL', amount: 10100, reinvested: 10000, credited: 2, exDate: 1, shares: 2 }]
   const result = equityHistory(
     { income, trades: [{ ...buy, shares: 1 }] },
-    { AAPL: [{ time: 3, price: 10200 }] },
+    { AAPL: [{ time: 3, price: 10200 }], MSFT: [{ time: 2, price: 99 }] },
     1,
     4,
     initialCash + 10200,
@@ -107,4 +107,35 @@ test('M33 history requests accept legacy spans and US benchmark symbols', () => 
   }
   assert.equal(seriesInput.parse({ span: 'daily', account: 'practice', symbols: 'VT' }).period, '1Y')
   assert.equal(seriesInput.safeParse({ span: 'week', account: 'cad', symbols: '^GSPC' }).success, false)
+})
+
+test('Total waits for completed bars and shows a gap instead of reusing yesterday’s price', () => {
+  const { points, missing } = equityHistory(
+    { trades: [buy] },
+    {
+      AAPL: [
+        { time: 2, price: 10000 },
+        { time: 4, price: 10100 },
+      ],
+      MSFT: [{ time: 3, price: 15000 }],
+    },
+    0,
+    6,
+    initialCash + 300,
+    1,
+  )
+  assert.equal(missing, true)
+  assert.deepEqual(
+    points.map((p) => p.time),
+    [2, 3, 5, 6],
+  )
+  assert.equal(points[2].gap, true)
+  assert.equal(points[2].price, initialCash + 200)
+})
+test('trade links open a chart range covering the selected fill', () => {
+  const now = Date.now()
+  assert.deepEqual(
+    [0, 2, 10, 45, 160, 1000, 2200].map((days) => tradePeriod(now - days * 86400000, now)),
+    ['1D', '1W', '1M', '3M', '1Y', '5Y', 'All'],
+  )
 })

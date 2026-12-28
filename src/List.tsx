@@ -23,7 +23,7 @@ type Props = {
   analyze: () => void
   status: string
 }
-const sorts = ['Volume', 'Gainers', 'Losers', 'Price', 'Symbol']
+const sorts = ['Volume', 'Top gainers', 'Top losers', 'Highest price', 'Lowest price', 'Symbol A–Z']
 function preference(key: string) {
   try {
     return localStorage.getItem(key)
@@ -53,22 +53,24 @@ export function List({
   status,
 }: Props) {
   const tr = useText()
-  const key = 'apex-list-' + account + '-' + (owner ?? 'guest')
+  const key = 'apex-list-' + (owner ?? 'guest') + '-' + account
   const [watch, set] = useState(() => preference(key) === 'watch')
-  const [sort, sortBy] = useState(() => preference(key + '-sort') || 'Volume')
+  const [sort, sortBy] = useState(() => sorts.find((s) => s === preference(key + '-sort')) ?? 'Volume')
   const [limit, setLimit] = useState(batchSize)
   const more = useCallback(() => setLimit((n) => n + batchSize), [])
   const items = watch
     ? favorites.map((id) => ({ id, stock: prices.get(id) ?? stocks.find((s) => s.symbol === id) }))
     : stocks.map((stock) => ({ id: stock.symbol, stock }))
   items.sort((a, b) => {
-    if (sort === 'Symbol') return a.id.localeCompare(b.id)
+    if (sort === 'Symbol A–Z') return a.id.localeCompare(b.id)
     if (!a.stock || !b.stock) return Number(!!b.stock) - Number(!!a.stock)
-    if (sort === 'Gainers' || sort === 'Losers')
+    if (sort === 'Top gainers' || sort === 'Top losers')
       return (
-        (sort === 'Gainers' ? 1 : -1) * (b.stock.price / b.stock.previous - a.stock.price / a.stock.previous)
+        (sort === 'Top gainers' ? 1 : -1) *
+        (b.stock.price / b.stock.previous - a.stock.price / a.stock.previous)
       )
-    return sort === 'Price' ? b.stock.price - a.stock.price : b.stock.volume - a.stock.volume
+    if (sort === 'Lowest price') return a.stock.price - b.stock.price
+    return sort === 'Highest price' ? b.stock.price - a.stock.price : b.stock.volume - a.stock.volume
   })
   const rows = items.slice(0, limit)
   const series = useSeries(
@@ -105,16 +107,21 @@ export function List({
           <ArrowUpRight className="i" />
         </button>
       </div>
-      {owner && (
-        <button className="totalRow" aria-pressed={symbol === 'Total'} onClick={onTotal}>
+      {
+        <button
+          aria-label={tr('Total')}
+          className="totalRow"
+          aria-pressed={symbol === 'Total'}
+          onClick={onTotal}
+        >
           <Wallet size={17} />
           {tr('Total')}
-          <b>{total === null ? '—' : currency(total)}</b>
+          <b>{owner && total !== null ? currency(total) : tr('Portfolio value')}</b>
         </button>
-      )}
+      }
       <div className="spread caption">
         <select
-          aria-label={tr('Sort stocks')}
+          aria-label={tr('Sort by')}
           value={sort}
           onChange={(e) => {
             sortBy(e.target.value)

@@ -159,6 +159,9 @@ app.use('*', async (c, next) => {
     return c.json({
       user: user ? { id: user.id, name: user.name, email: user.email } : null,
       ...(user ? await preferences(c.env.DB, user.id) : { language: 'en', published: false }),
+      hasCad:
+        !!user &&
+        !!(await c.env.DB.prepare('SELECT 1 FROM cad_accounts WHERE owner=?').bind(user.id).first()),
       admin: !!user && (await isMonitor(c.env.DB, user.id)),
       github: !!(c.env.GITHUB_CLIENT_ID && c.env.GITHUB_CLIENT_SECRET),
       defaultFeed: c.env.DEFAULT_FEED === 'practice' ? 'practice' : 'market',

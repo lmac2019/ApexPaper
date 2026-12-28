@@ -1,4 +1,4 @@
-import { initialCash, type Fill, type Point, type Portfolio, type Quote } from '../shared'
+import { initialCash, type Fill, type Period, type Point, type Portfolio, type Quote } from '../shared'
 
 export type EquityFill = Fill & { settled?: number }
 export type Ledger = { trades: EquityFill[]; income?: Portfolio['income'] }
@@ -15,27 +15,36 @@ export function equityHistory(
   start: number,
   end: number,
   current: number,
+  delay = 0,
 ) {
   const events = [
     ...trades.map((t) => ({
-      time: t.quoteTime,
+      time: t.created,
       cash: tradeCash(t),
       symbol: t.symbol,
       shares: (t.side === 'Buy' ? 1 : -1) * t.shares,
     })),
     ...(income ?? []).map((c) => ({ time: c.credited, cash: c.amount, symbol: '', shares: 0 })),
   ].sort((a, b) => a.time - b.time)
-  const times = new Set<number>([start])
-  for (const points of Object.values(series))
-    for (const p of points) if (p.time >= start && p.time < end) times.add(p.time)
-  for (const e of events) if (e.time >= start && e.time < end) times.add(e.time)
+  const first = events[0]?.time
+  const bars = new Map<number, Map<string, number>>()
+  for (const [symbol, points] of Object.entries(series)) {
+    for (const p of points) {
+      // Market providers timestamp bars at the start of the interval.
+      const time = p.time + delay
+      if (time < Math.max(first, start) || time >= end) continue
+      if (!bars.has(time)) bars.set(time, new Map())
+      bars.get(time)!.set(symbol, p.price)
+    }
+  }
   let cash = initialCash,
     index = 0
-  const positions = new Map<string, number>(),
-    cursors = new Map<string, number>()
+  const positions = new Map<string, number>()
   const result: Point[] = []
-  let missing = false
-  for (const time of [...times].sort((a, b) => a - b)) {
+  if (first >= start && first < end) result.push({ time: first, price: initialCash })
+  let missing = false,
+    gap = false
+  for (const [time, prices] of [...bars].sort(([a], [b]) => a - b)) {
     while (index < events.length && events[index].time <= time) {
       const event = events[index++]
       cash += event.cash
@@ -46,20 +55,22 @@ export function equityHistory(
     }
     let price = cash
     for (const [symbol, shares] of positions) {
-      const points = series[symbol] ?? []
-      let cursor = cursors.get(symbol) ?? -1
-      while (cursor + 1 < points.length && points[cursor + 1].time <= time) cursor++
-      cursors.set(symbol, cursor)
-      if (cursor < 0) {
+      const mark = prices.get(symbol)
+      if (mark === undefined) {
         price = NaN
         break
       }
-      price += Math.round(points[cursor].price * shares)
+      price += Math.round(mark * shares)
     }
-    if (Number.isFinite(price)) result.push({ time, price })
-    else missing = true
+    if (!Number.isFinite(price)) {
+      gap = true
+      missing = true
+      continue
+    }
+    result.push({ time, price, ...(gap ? { gap: true } : {}) })
+    gap = false
   }
-  result.push({ time: end, price: current })
+  result.push({ time: end, price: current, ...(gap ? { gap: true } : {}) })
   return { points: result, missing }
 }
 
@@ -72,11 +83,12 @@ export function usdDayChange(
 ) {
   const day = 86400000
   const latest = Math.max(0, ...[...marks.values()].map((q) => q.time))
+  if (!practice && !latest && portfolio.trades.length) return null
   const start = practice ? now - day : Math.floor((latest || now) / day) * day
   const shares = new Map(portfolio.positions.map((p) => [p.symbol, p.shares]))
   let cash = portfolio.cash
   for (const trade of portfolio.trades) {
-    if (trade.quoteTime < start) continue
+    if (trade.created < start) continue
     cash -= tradeCash(trade)
     shares.set(
       trade.symbol,
@@ -87,8 +99,24 @@ export function usdDayChange(
   for (const [symbol, count] of shares) {
     if (!count) continue
     const q = marks.get(symbol)
-    if (!q?.previous) return null
-    cash += count * (q.time < start && !practice ? q.price : q.previous)
+    if (!q?.previous || (!practice && q.time < start)) return null
+    cash += Math.round(count * q.previous)
   }
-  return current - cash
+  return cash > 0 ? current - cash : null
+}
+
+export function tradePeriod(time?: number, now = Date.now()): Period {
+  if (!time || new Date(time).toDateString() === new Date(now).toDateString()) return '1D'
+  const days = (now - time) / 86400000
+  return days < 4
+    ? '1W'
+    : days < 26
+      ? '1M'
+      : days < 86
+        ? '3M'
+        : days < 360
+          ? '1Y'
+          : days < 1820
+            ? '5Y'
+            : 'All'
 }

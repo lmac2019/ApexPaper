@@ -1,5 +1,5 @@
 import { TotalChart } from './TotalChart'
-import { usdDayChange } from './equity'
+import { usdDayChange, tradePeriod } from './equity'
 import { refreshDelay } from './marketCalendar'
 import { Cad, type CadPage } from './Cad'
 import { useText, LanguageContext } from './i18n'
@@ -91,6 +91,7 @@ function Dashboard({ profile }: { profile: Profile }) {
   }, [profile.language])
   const [dark, setDark] = useState(() => recall('theme') === 'dark')
   const accountKey = 'account-' + user?.id
+  const [searchSlot, setSearchSlot] = useState<HTMLDivElement | null>(null)
   const [cadPage, setCadPage] = useState<CadPage>(currentCadPage)
   const [page, setPage] = useState<View>(() =>
     user && !location.hash && recall(accountKey) === 'cad' ? 'CAD' : currentView(),
@@ -235,11 +236,11 @@ function Dashboard({ profile }: { profile: Profile }) {
     setPage(p)
     window.scrollTo({ top: 0 })
   }
-  function select(s: string) {
+  function select(s: string, time?: number) {
     setTotal(false)
     change(s)
     remember(feed + '-symbol', s)
-    setPeriod('1D')
+    setPeriod(tradePeriod(time))
     go('Markets')
   }
   function switchFeed() {
@@ -287,9 +288,7 @@ function Dashboard({ profile }: { profile: Profile }) {
             })}
           </nav>
           {page === 'CAD' ? (
-            <button className="link" onClick={() => go('Markets')}>
-              {tr('Back to markets')}
-            </button>
+            <div style={{ display: 'contents' }} ref={setSearchSlot} />
           ) : (
             <Search
               feed={page === 'Replay' ? 'market' : feed}
@@ -337,6 +336,7 @@ function Dashboard({ profile }: { profile: Profile }) {
         )}
         {page === 'CAD' ? (
           <Cad
+            searchSlot={searchSlot}
             page={cadPage}
             go={goCad}
             auto={auto}
@@ -436,8 +436,9 @@ function Dashboard({ profile }: { profile: Profile }) {
                   auto={auto}
                   total={complete ? value : null}
                   onTotal={() => {
+                    if (!user) return open(true)
                     setTotal(true)
-                    setPeriod('1D')
+                    setPeriod('1M')
                     window.scrollTo({ top: 0 })
                   }}
                   key={feed}

@@ -22,7 +22,7 @@ export function Records({
   home?: boolean
   page: Page
   portfolio: Portfolio
-  select: (s: string) => void
+  select: (s: string, time?: number) => void
   prices: Map<string, Summary>
 }) {
   const [ticket, setTicket] = useState<{ side: Side; symbol: string }>()
@@ -69,9 +69,9 @@ export function Records({
       </span>
     )
   }
-  function label(id: string) {
+  function label(id: string, time?: number) {
     return (
-      <button onClick={() => select(id)}>
+      <button onClick={() => select(id, time)}>
         <Mark symbol={id} />
         {id}
       </button>
@@ -122,8 +122,8 @@ export function Records({
                     )
                   })
                 : trades.slice(0, recent ? 3 : undefined).map((t) => (
-                    <tr key={t.requestId} onClick={recent ? () => select(t.symbol) : undefined}>
-                      <td onClick={(e) => e.stopPropagation()}>{label(t.symbol)}</td>
+                    <tr key={t.requestId} onClick={recent ? () => select(t.symbol, t.quoteTime) : undefined}>
+                      <td onClick={(e) => e.stopPropagation()}>{label(t.symbol, t.quoteTime)}</td>
                       <td>
                         <span className={'tag ' + (t.side === 'Buy' ? 'gain' : 'loss')}>{tr(t.side)}</span>
                       </td>

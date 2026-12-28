@@ -1,0 +1,281 @@
+// Run after a local Worker dry run with --outdir .wrangler/compare.
+// Neither Worker has a production binding. All external prices are fixtures.
+import { Miniflare, Response, convertV4MiniflareOptions } from 'miniflare'
+import { unstable_splitSqlQuery } from 'wrangler'
+import { execFileSync } from 'node:child_process'
+import { readFileSync, readdirSync } from 'node:fs'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+const reference = (file) =>
+  execFileSync('git', ['show', '06a15abd7c23d12d47d361dac586932635a32d1c:recovery/m33/' + file], {
+    maxBuffer: 3e6,
+    encoding: 'utf8',
+  })
+const now = Math.floor(Date.now() / 1000) * 1000,
+  sec = now / 1000
+const origin = 'http://localhost:3100'
+let closed = false
+function provider(req) {
+  const url = new URL(req.url)
+  if (url.hostname === 'www.bankofcanada.ca')
+    return Response.json({
+      observations: Array.from({ length: 14 }, (_, i) =>
+        new Date(now - (i + 1) * 86400000).toISOString().slice(0, 10),
+      ).map((d) => ({ d, FXUSDCAD: { v: '1.4000' } })),
+    })
+  if (url.pathname.includes('/chart/')) {
+    const symbol = url.pathname.split('/').pop(),
+      canadian = symbol.endsWith('.TO')
+    return Response.json({
+      chart: {
+        result: [
+          {
+            meta: {
+              symbol,
+              exchangeName: canadian ? 'TOR' : 'NMS',
+              shortName: symbol,
+              currency: canadian ? 'CAD' : 'USD',
+              instrumentType: 'EQUITY',
+              regularMarketPrice: 100,
+              regularMarketTime: sec - 8,
+              chartPreviousClose: 98,
+              regularMarketVolume: 8000,
+              currentTradingPeriod: { regular: { start: sec - 12600, end: sec + (closed ? -60 : 10800) } },
+            },
+            timestamp: [sec - 600, sec - 8],
+            indicators: { quote: [{ close: [99, 100] }] },
+          },
+        ],
+      },
+    })
+  }
+  return new Response('No fixture', { status: 503 })
+}
+const migrationFiles = readdirSync('migrations')
+  .filter((n) => n.endsWith('.sql'))
+  .sort()
+const orderId = randomUUID(),
+  saleId = randomUUID(),
+  cadId = randomUUID(),
+  usId = randomUUID(),
+  sellId = randomUUID()
+const snapshots = new Map()
+const queued = [randomUUID(), randomUUID(), randomUUID()]
+async function inspect(mf, cookie, archived) {
+  const { chromium } = await import('playwright')
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined })
+  try {
+    for (const width of [1440, 360]) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } })
+      const errors = []
+      page.on('pageerror', (err) => errors.push(err.message))
+      await page.route('**/*', async (route) => {
+        const req = route.request()
+        const url = new URL(req.url())
+        if (url.origin !== origin) return route.abort()
+        if (url.pathname.startsWith('/api/')) {
+          if (url.pathname === '/api/cad/active')
+            return route.fulfill({
+              json: [
+                {
+                  symbol: 'RY.TO',
+                  name: 'Royal Bank',
+                  volume: 50000,
+                  time: now,
+                  price: 10000,
+                  previous: 9800,
+                  type: 'Stock',
+                },
+              ],
+            })
+          if (url.pathname === '/api/cad/discover')
+            return route.fulfill({ json: { stocks: [], more: false, next: null } })
+          if (url.pathname === '/api/series' && url.searchParams.get('account') === 'cad') {
+            return route.fulfill({
+              json: Object.fromEntries(
+                url.searchParams
+                  .get('symbols')
+                  .split(',')
+                  .map((id) => [
+                    id,
+                    [
+                      { time: now - 600000, price: 9900 },
+                      { time: now - 60000, price: 10000 },
+                    ],
+                  ]),
+              ),
+            })
+          }
+          const response = await mf.dispatchFetch(req.url(), {
+            method: req.method(),
+            headers: { cookie, origin, 'content-type': 'application/json' },
+            body: req.postData() ?? undefined,
+          })
+          return route.fulfill({ status: response.status, json: await response.json() })
+        }
+        const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1)
+        if (!/^(index\.html|apex\.svg|assets\/[\w.-]+)$/.test(file)) return route.abort()
+        if (archived && /\.(js|css|html)$/.test(file))
+          return route.fulfill({
+            contentType: file.endsWith('.js')
+              ? 'text/javascript'
+              : file.endsWith('.css')
+                ? 'text/css'
+                : 'text/html',
+            body: reference(file),
+          })
+        return route.fulfill({ path: 'dist/' + file })
+      })
+      for (const account of ['practice', 'cad']) {
+        await page.goto(origin + '/?view=' + account + (account === 'cad' ? '#cad' : ''))
+        await page.locator('.totalRow').first().waitFor({ state: 'attached', timeout: 8000 })
+        await page.locator('.chart').first().waitFor({ state: 'attached', timeout: 8000 })
+        const screen = async () =>
+          page.evaluate(() => ({
+            overflow: document.documentElement.scrollWidth > innerWidth,
+            search: document.querySelector('header input')?.placeholder,
+            ranges: [...document.querySelectorAll('button')]
+              .filter((el) => /^(1D|1W|1M|3M|1Y|5Y|All)$/.test(el.textContent))
+              .map((el) => el.textContent),
+            sort: [...document.querySelectorAll('.list option')].map((el) => el.value),
+            amount: document.querySelector('.totalRow')?.textContent,
+          }))
+        const stock = await screen()
+        await page
+          .locator('.totalRow')
+          .first()
+          .evaluate((el) => el.click())
+        await page.locator('.totalChart,.equity').first().waitFor({ state: 'attached', timeout: 8000 })
+        const total = await screen()
+        const snapshot = { stock, totalRanges: total.ranges }
+        const id = account + ' ' + width
+        assert.equal(stock.search, 'Search symbol or company')
+        if (archived) snapshots.set(id, snapshot)
+        else {
+          assert.deepEqual(snapshot, snapshots.get(id))
+          console.log(id + ' stock and Total controls and balance match')
+        }
+        assert.equal(stock.overflow || total.overflow, false)
+      }
+      assert.deepEqual(errors, [])
+      await page.close()
+    }
+  } finally {
+    await browser.close()
+  }
+}
+async function run(script, archived = false) {
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({
+      modules: true,
+      script: 'Date.now=()=>' + now + ';\n' + script,
+      compatibilityDate: '2026-04-01',
+      compatibilityFlags: ['nodejs_compat'],
+      d1Databases: ['DB'],
+      bindings: { DEFAULT_FEED: 'practice', BETTER_AUTH_SECRET: randomUUID() },
+      outboundService: provider,
+    }),
+  )
+  try {
+    const db = await mf.getD1Database('DB')
+    for (const file of migrationFiles)
+      await db.batch(
+        unstable_splitSqlQuery(readFileSync('migrations/' + file, 'utf8')).map((q) => db.prepare(q)),
+      )
+    const results = []
+    let cookie = ''
+    async function check(path, body, status = 200) {
+      const r = await mf.dispatchFetch(origin + '/api/' + path, {
+        method: body ? 'POST' : 'GET',
+        headers: { origin, cookie, 'content-type': 'application/json' },
+        body: body ? JSON.stringify(body) : undefined,
+      })
+      const data = await r.json()
+      assert.equal(r.status, status, path + ' ' + JSON.stringify(data).slice(0, 120))
+      if (path.startsWith('auth/')) cookie = r.headers.get('set-cookie').split(';')[0]
+      else results.push({ path, data })
+      return data
+    }
+    closed = false
+    await check('me')
+    await check('cad/portfolio', undefined, 401)
+    await check('portfolio', undefined, 401)
+    await check('search?feed=practice&q=Apple')
+    await check('active?feed=practice')
+    for (const period of ['1D', '1W', '1M', '3M', '1Y', '5Y', 'All'])
+      await check('quote?feed=practice&symbol=AAPL&period=' + period)
+    for (const span of ['day', 'week', 'month', 'year', 'daily'])
+      await check('series?account=practice&symbols=AAPL,VT&span=' + span)
+    await check('auth/sign-up/email', {
+      email: 'fixture@example.com',
+      password: randomUUID(),
+      name: 'Fixture',
+    })
+    const { price } = await check('quote?feed=practice&symbol=AAPL')
+    const order = { symbol: 'AAPL', estimate: price, side: 'Buy', shares: 10, requestId: orderId }
+    await check('order?feed=practice', order, 201)
+    await check('order?feed=practice', order)
+    await check('order?feed=practice', { ...order, requestId: saleId, side: 'Sell', shares: 3 }, 201)
+    await check('portfolio?feed=practice')
+    await check('portfolio?feed=market')
+    await check('replays')
+    await check('rankings')
+    await check('profile', { language: 'zh-CN', name: 'Private', published: false })
+    await check('profile', { language: 'en', name: 'Public', published: true }, 400)
+    await check('profile', { language: 'en', name: 'Fixture', published: false })
+    await check('reinvest?feed=practice', { enabled: true }, 400)
+    await check('reinvest?feed=market', { enabled: true })
+    closed = true
+    const conditions = [
+      { kind: 'open' },
+      { kind: 'price', target: 9000, direction: 'below' },
+      { kind: 'percent', base: 10000, bps: 500, reference: 'last', direction: 'below' },
+    ]
+    for (const [i, condition] of conditions.entries()) {
+      const request = { id: queued[i], symbol: 'AAPL', side: 'Buy', shares: 2, condition }
+      await check('orders', request, 201)
+      await check('orders', request)
+      await check('orders/' + request.id + '/cancel', {})
+    }
+    closed = false
+    await check('cad/portfolio', undefined, 409)
+    await check('cad/open', {})
+    await check('cad/open', {})
+    const session = await check('me')
+    assert.equal(session.hasCad, true)
+    session.user.id = 'fixture'
+    await check('cad/favorite', { symbol: 'AAPL', save: true })
+    await check('cad/favorite', { symbol: 'RY.TO', save: true })
+    await check('cad/quote?symbol=AAPL')
+    await check('cad/quote?symbol=RY.TO')
+    const buy = { symbol: 'RY.TO', price: 10000, version: 0, quantity: 10, requestId: cadId }
+    await check('cad/trade', buy)
+    await check('cad/trade', buy)
+    const us = { ...buy, symbol: 'AAPL', rate: 14000, requestId: usId, quantity: 250 }
+    await check('cad/trade', us, 409)
+    await check('cad/trade', { ...us, version: 1 })
+    await check('cad/portfolio')
+    const sell = { ...us, version: 2, quantity: -100, requestId: sellId }
+    closed = true
+    await check('cad/trade', sell, 409)
+    closed = false
+    await check('cad/trade', sell)
+    await check('cad/portfolio')
+    await check('portfolio?feed=market')
+    if (process.argv.includes('--browser')) await inspect(mf, cookie, archived)
+    return results
+  } finally {
+    await mf.dispose()
+  }
+}
+const expected = await run(reference('worker.mjs'), true)
+const actual = await run(readFileSync('.wrangler/compare/index.js', 'utf8'))
+for (const [i, entry] of expected.entries()) {
+  try {
+    assert.deepEqual(actual[i], entry)
+  } catch (err) {
+    console.error(entry.path, err.message.slice(0, 400))
+    process.exitCode = 1
+  }
+}
+if (!process.exitCode) console.log(expected.length + ' responses match M33')

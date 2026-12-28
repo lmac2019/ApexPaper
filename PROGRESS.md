@@ -4,6 +4,8 @@
 
 ## Resume here
 
+**2026-12-28 UTC · [M33 comparison](docs/M33_COMPARISON.md).** GitHub run 52313118677 passed 37 unit and 23 browser tests. Subsequent fixes restored hasCad, saved symbol and list keys, shared search, trade-to-chart periods, portfolio bar timing and gaps. scripts/compare-m33.mjs matched 56 Worker responses and selected Practice and CAD controls and balances at 360px and 1440px. Local 39 tests and targeted chart and CAD browser checks passed. Next check latest Actions and remaining differences in the comparison report. Deployment blocked.
+
 **2026-12-28 UTC · Comparing M33.** Verified live JS and CSS against recovery/m33. Fixed the Replay test selector after run 52234434108, restored VT in Practice, Canadian CDR discovery, CAD portfolio and legacy series requests, and the FX comparison. Local 37 tests, build and dry run passed. Next compare both Workers and UIs with isolated test data and check GitHub Actions. Deployment remains blocked.
 
 **2026-12-28 UTC · M33 reconstruction, third milestone on `rebuild/m33`.** Added pinned Total for USD and CAD in src/TotalChart.tsx and src/equity.ts. Restored homepage holdings, chart links from recent trades, day changes, persistent sorted lists, batched day trends and calendar-based polling. Five focused unit tests, targeted Playwright flows and the Worker dry run passed locally. No deployment. Account navigation, Canadian discovery, settlement and FX were restored in earlier commits through 9199920.
