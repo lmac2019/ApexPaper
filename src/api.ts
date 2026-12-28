@@ -27,14 +27,18 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   }
   return json as T
 }
-export function quoteOptions(feed: Feed, symbol: string, period: Period = '1D') {
+export function quoteOptions(feed: Feed | 'cad', symbol: string, period: Period = '1D') {
   return queryOptions({
     queryKey: ['quote', feed, symbol, period],
     // Retry only a transient Practice read. Never resubmit an order or retry rate limits.
     retry: (attempt, error) =>
       feed === 'practice' && attempt === 0 && error instanceof RequestError && error.status >= 500,
     retryDelay: 600,
-    queryFn: () => api<Quote>('quote?' + new URLSearchParams({ feed, symbol, period })),
+    queryFn: () =>
+      api<Quote>(
+        (feed === 'cad' ? 'cad/quote?' : 'quote?') +
+          new URLSearchParams(feed === 'cad' ? { symbol, period } : { feed, symbol, period }),
+      ),
   })
 }
 export function countVisit() {

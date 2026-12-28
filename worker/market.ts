@@ -83,7 +83,12 @@ function supportedStock(m: Metadata) {
     exchanges.some((exchange) => exchange === m.exchangeName)
   )
 }
-export const canadianSymbol = z.string().regex(/^[A-Z][A-Z0-9-]{0,11}\.TO$/)
+export const canadianSymbol = z.string().regex(/^[A-Z0-9][A-Z0-9-]{0,17}\.(TO|V|NE|CN)$/)
+const canadianExchanges = z.enum(['TOR', 'VAN', 'NEO', 'CNQ'])
+export function matchesCanada(symbol: string, exchange: string) {
+  const venue = canadianExchanges.safeParse(exchange)
+  return venue.success && symbol.endsWith({ TOR: '.TO', VAN: '.V', NEO: '.NE', CNQ: '.CN' }[venue.data])
+}
 export function parseQuote(
   raw: unknown,
   symbol: string,
@@ -110,7 +115,7 @@ export function parseQuote(
     !(canadian
       ? canadianSymbol.safeParse(symbol).success &&
         m.currency === 'CAD' &&
-        m.exchangeName === 'TOR' &&
+        matchesCanada(symbol, m.exchangeName) &&
         ['EQUITY', 'ETF'].includes(m.instrumentType)
       : supportedStock(m)) ||
     price < 1 ||
@@ -128,7 +133,7 @@ export function parseQuote(
             : 'open'
   const reason = {
     unsupported: canadian
-      ? 'Only CAD stocks and ETFs on the TSX are supported.'
+      ? 'Only supported Canadian stocks and ETFs in CAD are tradable.'
       : 'Only supported US stocks and ETFs are tradable.',
     unavailable: 'Market hours unavailable. Refresh before trading.',
     closed: 'Market closed. Queue for the next regular session.',
@@ -155,7 +160,7 @@ export function parseQuote(
     low: Math.min(...prices),
   }
 }
-export async function quote(feed: Feed, symbol: string, period: Period, fresh = false) {
+export async function quote(feed: Feed | 'cad', symbol: string, period: Period, fresh = false) {
   if (feed === 'practice') return practice(symbol, period, Date.now())
   const [range, interval] = windows[period]
   // Yahoo's max shortcut can truncate older listings.
@@ -167,7 +172,7 @@ export async function quote(feed: Feed, symbol: string, period: Period, fresh = 
     '/v8/finance/chart/' + encodeURIComponent(symbol) + '?' + window + '&interval=' + interval,
     fresh ? 0 : 10,
   )
-  return parseQuote(data, symbol, Date.now(), interval === '1wk')
+  return parseQuote(data, symbol, Date.now(), interval === '1wk', feed === 'cad')
 }
 const ranked = nameFields.extend({
   symbol: ticker,
@@ -408,18 +413,30 @@ export async function search(feed: Feed, term: string, canadian = false): Promis
     300,
   )
   const row = nameFields.extend({
-    symbol: canadian ? canadianSymbol : ticker,
+    symbol: canadian ? z.union([canadianSymbol, ticker]) : ticker,
     quoteType: z.enum(['EQUITY', 'ETF']),
-    exchange: canadian ? z.literal('TOR') : z.enum(exchanges),
+    exchange: canadian ? z.union([canadianExchanges, z.enum(exchanges)]) : z.enum(exchanges),
   })
   const results = z
     .object({ quotes: z.array(z.unknown()) })
     .parse(raw)
     .quotes.flatMap((item) => {
       const q = row.safeParse(item)
-      return q.success ? [{ symbol: q.data.symbol, name: display(q.data) }] : []
+      if (!q.success) return []
+      const { symbol, exchange } = q.data
+      if (
+        canadian &&
+        !(symbol.includes('.')
+          ? matchesCanada(symbol, exchange)
+          : z.enum(exchanges).safeParse(exchange).success)
+      )
+        return []
+      return [{ symbol, name: display(q.data) }]
     })
-  if (canadian) return results.slice(0, 8)
+  if (canadian)
+    return results
+      .sort((a, b) => Number(b.symbol.includes('.')) - Number(a.symbol.includes('.')))
+      .slice(0, 16)
   // Company searches may return leveraged funds before (or instead of)
   // the underlying stock. Only promote a match verified by the provider.
   const company = term.trim().toLowerCase().replaceAll(' ', '')

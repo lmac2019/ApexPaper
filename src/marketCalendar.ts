@@ -14,7 +14,7 @@ function goodFriday(year: number) {
   const n = h + l - 7 * Math.floor((a + 11 * h + 22 * l) / 451) + 114
   return Date.UTC(year, Math.floor(n / 31) - 1, (n % 31) + 1) - 2 * day
 }
-function closed(date: number) {
+export function usMarketClosed(date: number) {
   const d = new Date(date),
     w = d.getUTCDay(),
     m = d.getUTCMonth() + 1,
@@ -34,7 +34,7 @@ function closed(date: number) {
 }
 export function nextMarketOpen(now: number) {
   for (let date = Math.floor(now / day) * day; ; date += day) {
-    if (closed(date)) continue
+    if (usMarketClosed(date)) continue
     // At 14:30 UTC New York is either 09:30 or 10:30. Use the candidate day's offset.
     const probe = date + 870 * 60000
     const open = probe + (9 - Number(hour.format(probe))) * 3600000

@@ -1,12 +1,24 @@
 # RBC GoSmart paper account
 
-## Local prototype
+## Reconstructed trading desk
 
-Sign in, open My account → RBC GoSmart · CAD simulator, then choose Open paper account. A second visit resumes the same private C$100,000 account. TSX stocks and ETFs trade in CAD during the regular session with an eligible quote. The order review shows an explicit direct fee in CAD. Zero must be entered deliberately. A buy reduces cash by price × shares + fee. A sale credits price × shares − fee. The ledger records both sides in integer cents. The last 50 fills appear on screen.
+Sign in, select GoSmart · CAD and open the paper account. Each login has one private C$100,000 ledger. Canadian listings use the Yahoo suffixes .TO, .V, .NE or .CN. The server checks the venue, currency, instrument, session and price. US listings settle in CAD. Re-select a position or recent fill to load its chart. Markers currently cover the most recent 50 account fills.
 
-**No official fee schedule is loaded.** Manually entered charges are scenario inputs. The prototype does not model US trades, currency exchange, distributions, service fees, partial fills or automatic orders. A CAD purchase of a CAD listing needs no USD conversion in this simulation. Expenses already embedded in actual fund or depositary receipt prices should never be subtracted again.
+## M33 simulation rules
 
-## Evidence needed before applying fees automatically
+These estimates reproduce the archived Worker. They are not a current RBC fee quote. CAD trades have no simulated direct charge. The model excludes service charges and regulatory fees. Expenses already reflected in an ETF or depositary receipt price are never subtracted again.
+
+For US orders, use the most recent [Bank of Canada daily observation](https://www.bankofcanada.ca/valet/observations/FXUSDCAD/json?recent=14) strictly before the quote date, within seven days. Both the previous session and the current session need rates. Mark holdings at the reference rate. Convert the gross USD value to CAD and round to cents. Compute a separate estimated CAD cost on each buy and sale, rounded to cents.
+
+| Gross order in USD | CAD cost per US dollar |
+| --- | ---: |
+| Under $25,000 | 0.0230 |
+| $25,000 to under $60,000 | 0.0160 |
+| $60,000 or more | 0.0145 |
+
+At 1.4000, a US$100 buy costs C$142.30 and a sale at the same price returns C$137.70. The server recalculates at confirmation and rejects a changed rate, price or account version. Existing fills retain their original fees. Closed orders are rejected in this reconstruction, as in M33.
+
+## Evidence needed for broker parity
 
 Obtain the current GoSmart-specific terms, dated commission schedule, eligible security lists and amendments from RBC Direct Investing. Save the effective date, link, page and relevant exceptions for each rule. Confirm that the account type and trading channel match. Do not use a different RBC product's standard fees as a fallback.
 

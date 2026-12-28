@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useQueries } from '@tanstack/react-query'
 import { ArrowDownRight, ArrowUpRight, Radio, RefreshCw } from 'lucide-react'
 import {
-  benchmarks,
+  benchmarks as defaultBenchmarks,
   replayDate,
   percent,
   periods,
@@ -482,7 +482,7 @@ export function Plot({
 }
 
 type ChartProps = {
-  feed: Feed
+  feed: Feed | 'cad'
   q: Quote
   trades: Fill[]
   pending: MarketOrder[]
@@ -519,6 +519,16 @@ export function Chart({
 }: ChartProps) {
   const tr = useText()
 
+  const benchmarks =
+    feed === 'cad'
+      ? [
+          defaultBenchmarks[0],
+          { ...defaultBenchmarks[1], symbol: 'VFV.TO', label: 'VFV · S&P 500' },
+          { ...defaultBenchmarks[2], symbol: 'ZNQ.TO', label: 'ZNQ · Nasdaq 100' },
+        ]
+      : feed === 'market'
+        ? [{ ...defaultBenchmarks[0], symbol: 'VT', label: 'VT' }, ...defaultBenchmarks.slice(1)]
+        : defaultBenchmarks
   const fund = feed === 'market' && q.isETF && q.currency === 'USD'
   const [mode, setMode] = useState(fund && bonds[q.symbol] ? 'Total return' : 'Price')
   const priceView = !fund || mode === 'Price'
@@ -526,7 +536,7 @@ export function Chart({
   const comparisons = useQueries({
     queries: others.map((b) => ({
       ...quoteOptions(feed, b.symbol, period),
-      refetchInterval: polling ? 15000 : (false as const),
+      refetchInterval: polling && q.marketState !== 'closed' ? 15000 : (false as const),
     })),
   })
   const lines: Line[] = [{ label: q.symbol, color: 'var(--blue)', points: q.points }]
@@ -571,7 +581,10 @@ export function Chart({
         </button>
       </div>
       <div className="row priceline">
-        <span className="price">{usd(q.price)}</span>
+        <span className="price">
+          {feed === 'cad' ? (q.currency === 'USD' ? 'US' : 'C') : ''}
+          {usd(q.price)}
+        </span>
         <span className={'pill ' + (diff < 0 ? 'loss' : 'gain')}>
           <Direction className="i" />
           {diff >= 0 ? '+' : ''}
@@ -583,7 +596,7 @@ export function Chart({
         <small className={stale ? 'down' : ''}>
           {stale
             ? tr('Update failed')
-            : feed === 'market'
+            : feed !== 'practice'
               ? tr('Yahoo Finance · May be delayed')
               : tr('Simulated prices')}{' '}
           ·{' '}
@@ -605,7 +618,7 @@ export function Chart({
           <span />
           {tr('All charts')} ·{' '}
           {checking ? tr('Checking…') : tr('Last checked') + ' ' + new Date(checkedAt).toLocaleTimeString()}
-          {feed === 'market' && q.marketState === 'closed' ? ' · ' + tr('Market closed') : ''}
+          {feed !== 'practice' && q.marketState === 'closed' ? ' · ' + tr('Market closed') : ''}
         </small>
       )}
       {fund && (
@@ -684,7 +697,7 @@ export function Chart({
           )}
           {q.points.length > 1 ? (
             <Plot
-              market={feed === 'market'}
+              market={feed !== 'practice'}
               key={period + selected.join()}
               base={base}
               lines={lines}

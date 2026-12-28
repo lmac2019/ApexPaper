@@ -4,9 +4,11 @@
 
 ## Resume here
 
-**2026-12-28 UTC · CI and recovery.** GitHub Actions is active on main and PRs. Local actionlint, 25 unit/integration tests, build, Worker dry run and 21 Chromium tests passed. See [activation steps](docs/DEPLOY.md). The GitHub integration cannot manage Actions secrets or variables (403). Leave automatic deployment off pending recovery. No production changes.
+**2026-12-28 UTC · M33 reconstruction, first milestone on `rebuild/m33`.** The user chose reconstruction. Rebuilt GoSmart settlement and prior-day Bank of Canada rates in cad.ts and worker/fx.ts, venue validation and trading in worker/cad.ts and worker/market.ts, plus independent favorites, account controls and comparison charts in src/Cad.tsx and src/Chart.tsx. See [fee model](docs/GOSMART.md). Local 28 tests, build, Worker dry run and 360px Playwright CAD review passed with fixture quotes. Read-only comparison matched all ten migration names and 36 application schema objects. No live changes.
 
-**Recovery lead.** [Codex Cloud](https://developers.openai.com/codex/environments/cloud-environments/) documents up to seven days of saved task state by default. Check the original task or ask Support for a copy promptly. The current VM has no M33 source in its Git objects, six archives or accessible build caches. Cloud task listing returned 401. If the original workspace is available, preserve changes on a new branch before syncing main. Exclude credentials and local data. Compare recovered source and migrations against production before enabling releases.
+**Next:** Rebuild the archived CAD portfolio response from fills with converted basis, then connect Analyze, portfolio and history to the selected account. The current CAD desk shows only the latest 50 markers. See [remaining work](PLAN.md). Keep automated deployment off until parity.
+
+**2026-12-28 UTC · CI and recovery.** GitHub Actions is active on main and PRs. Local actionlint, 25 unit/integration tests, build, Worker dry run and 21 Chromium tests passed. See [activation steps](docs/DEPLOY.md). The GitHub integration cannot manage Actions secrets or variables (403). Leave automatic deployment off pending recovery. No production changes.
 
 **2026-12-28 UTC · Git baseline.** The editable source on `main` is M24. All 25 tests and the build passed. The `recovery/m33` branch preserves compiled production files under `recovery/m33/`. Recover the newer TypeScript and migrations before deploying. No live changes.
 

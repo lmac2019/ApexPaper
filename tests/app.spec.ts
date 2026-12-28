@@ -748,18 +748,35 @@ test('Market scrolling fetches beyond 180, retries, deduplicates and stops on bo
   expect(calls).toBe(3)
 })
 
-test('separate CAD account opens once and reviews a fee on mobile', async ({ page }) => {
+test('CAD account opens once and reviews Canadian and US fees on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await page.route('**/api/cad/quote?*', (route) =>
     route.fulfill({
       json: {
-        symbol: 'RY.TO',
+        symbol: new URL(route.request().url()).searchParams.get('symbol'),
         price: 10000,
         name: 'Royal Bank',
+        previous: 9900,
+        open: 9950,
+        high: 10000,
+        low: 9950,
+        volume: 100000,
+        points: [
+          { time: 1700000000000, price: 9950 },
+          { time: 1700000300000, price: 10000 },
+        ],
         eligible: true,
         time: Date.now(),
         currency: 'CAD',
         exchange: 'TOR',
+        ...(route.request().url().includes('AAPL')
+          ? {
+              currency: 'USD',
+              exchange: 'NMS',
+              name: 'Apple',
+              fx: { rate: 14000, date: '2026-12-24', previous: 13900 },
+            }
+          : {}),
       },
     }),
   )
@@ -768,12 +785,24 @@ test('separate CAD account opens once and reviews a fee on mobile', async ({ pag
   await page.getByRole('button', { name: /RBC GoSmart/ }).click()
   await expect(page.getByText('C$100,000.00').first()).toBeVisible()
   await page.getByText('Open paper account').click()
-  await page.getByLabel('Total broker fees (CAD)').fill('3.50')
-  await expect(page.getByText('C$99,896.50')).toBeVisible()
+  await expect(page.getByText('C$99,900.00')).toBeVisible()
+  await page.getByRole('button', { name: 'Save RY.TO to watchlist' }).click()
+  await expect(page.getByRole('button', { name: 'Remove RY.TO from watchlist' })).toBeVisible()
+  await page.getByRole('button', { name: '5Y', exact: true }).click()
+  await page.getByRole('button', { name: /VFV · S&P/ }).click()
+  await expect(page.locator('.legend span')).toHaveCount(2)
   await page.getByText('Review order').click()
-  await expect(page.locator('dialog')).toContainText('C$3.50')
+  await expect(page.locator('dialog')).toContainText('C$0.00')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'AAPL', exact: true }).click()
+  await expect(page.getByText('C$99,857.70')).toBeVisible()
+  await page.getByText('Review order').click()
+  await expect(page.locator('dialog')).toContainText('C$2.30')
+  await expect(page.locator('dialog')).toContainText('US$100.00')
   await page.keyboard.press('Escape')
   await page.reload()
-  await expect(page.getByLabel('Total broker fees (CAD)')).toBeVisible()
+  await expect(page.getByText('Estimated FX fee')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Remove RY.TO from watchlist' })).toBeVisible()
+  expect((await (await page.request.get('/api/portfolio?feed=market')).json()).favorites).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
 })

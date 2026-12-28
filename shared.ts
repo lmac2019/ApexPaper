@@ -38,6 +38,7 @@ export type PriceHistory = {
 export const batchSize = 20
 export type Point = { time: number; price: number }
 export type Quote = Summary & {
+  fx?: import('./cad').SessionFx
   isETF?: boolean
   time: number
   currency: string

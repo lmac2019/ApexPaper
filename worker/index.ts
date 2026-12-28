@@ -169,7 +169,11 @@ app.get('/portfolio', async (c) => {
         'SELECT requestId,symbol,side,shares,price,quoteTime,created FROM trades WHERE owner=? AND feed=? ORDER BY id DESC',
       )
       .bind(owner, feed),
-    db.prepare('SELECT symbol FROM favorites WHERE owner=? ORDER BY symbol').bind(owner),
+    db
+      .prepare(
+        "SELECT symbol FROM favorites WHERE owner=? AND symbol NOT LIKE '%.%' AND symbol NOT LIKE 'USD:%' ORDER BY symbol",
+      )
+      .bind(owner),
     ...(feed === 'market'
       ? [
           listOrders(db, owner),

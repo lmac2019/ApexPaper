@@ -1,16 +1,27 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Env } from './auth'
-import { canadianSymbol, request, parseQuote, search } from './market'
-import { cadStart, type CadFill, type CadBook } from '../cad'
-import type { Quote } from '../shared'
+import { canadianSymbol, ticker, matchesCanada, quote as marketQuote, search } from './market'
+import { cadStart, settleUsd, usListing, type CadFill, type CadBook } from '../cad'
+import { fxTable, sessionRates } from './fx'
 
-async function readQuote(symbol: string, fresh = false) {
-  const raw = await request('/v8/finance/chart/' + symbol + '?range=1d&interval=5m', fresh ? 0 : 10)
-  return parseQuote(raw, symbol, Date.now(), false, true)
+import { periods, type Period } from '../shared'
+async function readQuote(symbol: string, fresh = false, period: Period = '1D') {
+  const us = usListing(symbol)
+  const quote = await marketQuote(us ? 'market' : 'cad', symbol, period, fresh)
+  if (quote.marketState === 'closed') quote.reason = 'Market closed.'
+  if (us) {
+    try {
+      quote.fx = sessionRates(await fxTable(), quote.time)
+    } catch {
+      quote.eligible = false
+      quote.reason = 'USD/CAD rate unavailable. Try again later.'
+    }
+  }
+  return quote
 }
 async function book(db: D1Database, owner: string): Promise<CadBook | null> {
-  const [account, history, positions] = await db.batch([
+  const [account, history, positions, favorites] = await db.batch([
     db
       .prepare(
         'SELECT opened, IFNULL((SELECT SUM(fee) FROM cad_fills WHERE owner=?),0) fees FROM cad_accounts WHERE owner=?',
@@ -18,12 +29,17 @@ async function book(db: D1Database, owner: string): Promise<CadBook | null> {
       .bind(owner, owner),
     db
       .prepare(
-        'SELECT id,symbol,quantity,price,fee,cash,created FROM cad_fills WHERE owner=? ORDER BY id DESC LIMIT 50',
+        'SELECT id,requestId,quoteTime,symbol,quantity,price,fee,cash,created FROM cad_fills WHERE owner=? ORDER BY id DESC LIMIT 50',
       )
       .bind(owner),
     db
       .prepare(
         'SELECT symbol,SUM(quantity) shares FROM cad_fills WHERE owner=? GROUP BY symbol HAVING SUM(quantity)>0',
+      )
+      .bind(owner),
+    db
+      .prepare(
+        "SELECT symbol FROM favorites WHERE owner=? AND (symbol LIKE '%.%' OR symbol LIKE 'USD:%') ORDER BY symbol",
       )
       .bind(owner),
   ])
@@ -35,11 +51,13 @@ async function book(db: D1Database, owner: string): Promise<CadBook | null> {
     fees: Number((account.results[0] as { fees: number }).fees),
     holdings: positions.results as CadBook['holdings'],
     history: fills,
+    favorites: (favorites.results as { symbol: string }[]).map((row) => row.symbol.replace(/^USD:/, '')),
   }
 }
+const listing = z.union([canadianSymbol, ticker])
 const order = z
   .object({
-    symbol: canadianSymbol,
+    symbol: listing,
     requestId: z.uuid(),
     version: z.int().nonnegative(),
     quantity: z
@@ -48,7 +66,7 @@ const order = z
       .max(1000000)
       .refine((n) => n !== 0),
     price: z.int().positive().max(100000000),
-    fee: z.int().min(0).max(100000),
+    rate: z.int().min(5000).max(30000).optional(),
   })
   .strict()
 
@@ -65,8 +83,22 @@ export function cadRoutes(load = readQuote) {
     c.json(await search('market', z.string().trim().min(1).max(60).parse(c.req.query('q')), true)),
   )
   app.get('/quote', async (c) => {
-    const q = await load(canadianSymbol.parse(c.req.query('symbol'))).catch(() => null)
-    return q ? c.json(q) : c.json({ error: 'TSX quote unavailable.' }, 503)
+    const q = await load(
+      listing.parse(c.req.query('symbol')),
+      false,
+      z.enum(periods).default('1D').parse(c.req.query('period')),
+    ).catch(() => null)
+    return q ? c.json(q) : c.json({ error: 'Quote unavailable.' }, 503)
+  })
+  app.post('/favorite', async (c) => {
+    const { symbol, save } = z.strictObject({ symbol: listing, save: z.boolean() }).parse(await c.req.json())
+    const sql = save
+      ? 'INSERT OR IGNORE INTO favorites(owner,symbol) SELECT owner,? FROM cad_accounts WHERE owner=?'
+      : 'DELETE FROM favorites WHERE symbol=? AND owner=?'
+    await c.env.DB.prepare(sql)
+      .bind(usListing(symbol) ? 'USD:' + symbol : symbol, c.get('owner'))
+      .run()
+    return c.json({ ok: true })
   })
   app.post('/trade', async (c) => {
     const o = order.parse(await c.req.json()),
@@ -81,17 +113,23 @@ export function cadRoutes(load = readQuote) {
     if (prior) return c.json({ ok: true })
     if (b.version !== o.version) return c.json({ error: 'Account changed. Refresh and review.' }, 409)
     const held = b.holdings.find((p) => p.symbol === o.symbol)?.shares ?? 0
-    const cash = b.cash - o.quantity * o.price - o.fee
-    if (cash < 0 || held + o.quantity < 0) return c.json({ error: 'Insufficient cash or shares.' }, 409)
+    const us = usListing(o.symbol)
+    const amount = Math.abs(o.quantity) * o.price
+    if (held + o.quantity < 0 || (us ? !o.rate || amount > 10_000_000_000 : o.rate !== undefined))
+      return c.json({ error: 'Invalid shares or exchange rate. Review again.' }, 409)
     const q = await load(o.symbol, true).catch(() => null)
     if (
       !q?.eligible ||
-      q.currency !== 'CAD' ||
-      q.exchange !== 'TOR' ||
       q.symbol !== o.symbol ||
-      q.price !== o.price
+      q.price !== o.price ||
+      (us
+        ? q.currency !== 'USD' || !q.fx || q.fx.rate !== o.rate
+        : q.currency !== 'CAD' || !matchesCanada(o.symbol, q.exchange))
     )
-      return c.json({ error: 'Market closed, quote stale or price changed. Refresh and review.' }, 409)
+      return c.json({ error: 'Market closed, quote stale or price or FX changed. Review again.' }, 409)
+    const { fee, total } = us ? settleUsd(amount, q.fx!.rate, o.quantity < 0) : { fee: 0, total: amount }
+    const cash = b.cash + (o.quantity > 0 ? -total : total)
+    if (cash < 0 || !Number.isSafeInteger(cash)) return c.json({ error: 'Insufficient cash or shares.' }, 409)
     // The latest fill ID is the account version. Only one concurrent review can commit.
     const result = await db
       .prepare(
@@ -104,7 +142,7 @@ export function cadRoutes(load = readQuote) {
         o.symbol,
         o.quantity,
         o.price,
-        o.fee,
+        fee,
         cash,
         q.time,
         Date.now(),

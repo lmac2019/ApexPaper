@@ -98,3 +98,12 @@ One additional private account per login with C$100,000 starting cash. Preserve 
 ## Continuous delivery
 
 Run tests, build, Wrangler validation and browser checks on main pushes and pull requests. Deploy successful main pushes automatically once the editable M33 source and database migrations have been verified. See [deployment setup](docs/DEPLOY.md).
+
+## Rebuild M33 in source
+
+Use the archived Worker and frontend as references and preserve production data. The user chose reconstruction over further VM recovery. Work on a separate branch and push tested milestones.
+
+1. Restore the CAD ledger, automatic estimated FX fees, Canadian and US listings, independent favorites, account controls and chart comparisons. Verify production schema with metadata only.
+2. Carry the selected account through Markets, Analyze, portfolio and history. Restore Canadian discovery, accurate position basis and daily changes, and order actions.
+3. Restore the pinned Total chart with cash and holdings history, trade lines and benchmarks. Restore home positions, configurable lists and persistent preferences. Check polling and list stability.
+4. Compare against M33 and run CI before enabling deployment. Address extended sessions and queued GoSmart orders separately after checking broker rules.

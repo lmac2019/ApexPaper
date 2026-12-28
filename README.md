@@ -1,6 +1,6 @@
 # ApexPaper
 
-> **Recovery notice (2026-12-28)** — This checkout contains the M24 source, behind the live M33 app. Avoid deploying it over production. See [progress](PROGRESS.md) and the `recovery/m33` branch for the compiled backup.
+> **Recovery notice (2026-12-28)** — This checkout partially reconstructs M33 from M24 and the compiled backup. See the [GoSmart trading desk](docs/GOSMART.md). Avoid deploying it over production. See [progress](PROGRESS.md) and the `recovery/m33` branch for the compiled backup.
 
 A personal paper trading app for a small group. React, Vite and TypeScript power the UI. A Hono Worker serves the API with Better Auth, Drizzle and Cloudflare D1. All trades use virtual cash and stay inside ApexPaper.
 
@@ -28,7 +28,7 @@ Local state lives in `.wrangler/state`. Do not commit that directory or share it
 3. Search by ticker or company, star a stock and toggle **Auto · 15s** to poll the selected symbol while the tab is active. The ranking and saved positions refresh every minute. This preference stays on for every selected chart and benchmark across navigation and reloads on the same browser. Last checked reports the app’s refresh time. The provider timestamp can stay unchanged while the market is closed or quotes are delayed.
 4. Choose Buy or Sell, enter a whole number of shares, review and confirm. The chart marks buys in green and sales in red at quote time. Nearby fills on the same side are grouped by minute on 1D or by date on longer ranges. History lists each fill separately.
 5. Use **Buy** or **Sell** on any Portfolio holding or Recent trades row to review a new order. **Since fill** shows the latest price change relative to each fill, including movement after a sale. It excludes realized gains and displays a dash if the quote is unavailable. Portfolio shows unrealized changes relative to remaining position cost. Total account return includes realized and unrealized gains. A missing price leaves the corresponding valuation unavailable.
-6. Compare percentage changes with XEQT, S&P 500 or Nasdaq Composite. Comparisons use local-currency price changes, with no dividend or FX adjustment. XEQT trades in CAD and is provided for comparison only.
+6. Compare US market performance with VT, S&P 500 or Nasdaq Composite. GoSmart offers XEQT, VFV and ZNQ. Comparisons use local-currency price changes, with no dividend or FX adjustment. Practice retains XEQT for comparison.
 
 ## Profile and public rankings
 

@@ -97,6 +97,10 @@ function Dashboard({ profile }: { profile: Profile }) {
     const timer = setTimeout(() => notify(''), 3700)
     return () => clearTimeout(timer)
   }, [message])
+  function toggleAuto() {
+    remember('polling', auto ? 'off' : 'on')
+    toggle(!auto)
+  }
   const active = page === 'Markets'
   const analyzing = page === 'Analyze'
   useEffect(() => {
@@ -126,7 +130,7 @@ function Dashboard({ profile }: { profile: Profile }) {
   const stock = useQuery({
     ...quoteOptions(feed, symbol, period),
     enabled: active,
-    refetchInterval: auto ? 15000 : false,
+    refetchInterval: (query) => (auto && query.state.data?.marketState !== 'closed' ? 15000 : false),
   })
   const monitored =
     page === 'CAD' || page === 'Replay' || page === 'Rankings'
@@ -265,8 +269,18 @@ function Dashboard({ profile }: { profile: Profile }) {
         </div>
       </header>
       <main className="wrap">
+        {user && (
+          <div className="accountSwitch">
+            <button aria-pressed={page !== 'CAD'} onClick={() => go('Markets')}>
+              {label} · USD
+            </button>
+            <button aria-pressed={page === 'CAD'} onClick={() => go('CAD')}>
+              GoSmart · CAD
+            </button>
+          </div>
+        )}
         {page === 'CAD' ? (
-          <Cad key={user?.id} owner={user?.id} login={() => open(true)} />
+          <Cad auto={auto} toggleAuto={toggleAuto} key={user?.id} owner={user?.id} login={() => open(true)} />
         ) : page === 'Rankings' ? (
           <Rankings published={profile.published} settings={() => open(true)} />
         ) : page === 'Replay' ? (
@@ -381,8 +395,7 @@ function Dashboard({ profile }: { profile: Profile }) {
                     checkedAt={stock.dataUpdatedAt}
                     checking={stock.isFetching}
                     toggle={() => {
-                      remember('polling', auto ? 'off' : 'on')
-                      toggle(!auto)
+                      toggleAuto()
                       if (!auto) void stock.refetch()
                     }}
                     refresh={() => stock.refetch()}

@@ -395,3 +395,20 @@ test('CAD trading requires a Toronto CAD security and remains isolated from USD'
     assert.equal(parseQuote(payload({ ...tsx, ...invalid }), 'RY.TO', now, false, true).eligible, false)
   }
 })
+
+test('Canadian venue and listing suffix must agree', () => {
+  for (const [symbol, exchangeName] of [
+    ['ANTH.NE', 'NEO'],
+    ['AAA.V', 'VAN'],
+    ['AAA.CN', 'CNQ'],
+    ['RY.TO', 'TOR'],
+  ]) {
+    const raw = payload({ symbol, exchangeName, currency: 'CAD' })
+    assert.equal(parseQuote(raw, symbol, now, false, true).eligible, true)
+    assert.equal(
+      parseQuote(payload({ symbol, exchangeName: 'NYQ', currency: 'CAD' }), symbol, now, false, true)
+        .eligible,
+      false,
+    )
+  }
+})

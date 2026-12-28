@@ -21,8 +21,17 @@ const zh: Record<string, string> = {
   'TSX ticker or company': '多伦多交易所代码或公司名称',
   'One private CAD account per login. Your USD portfolio stays separate. Only regular-session orders are supported.':
     '每位用户可开设一个独立的私人加元账户，与美元投资组合分开。仅支持正常交易时段交易。',
-  'Independent paper account · TSX stocks and ETFs only. Enter fees manually until RBC pricing is verified. No bank connection.':
-    '独立模拟账户，仅支持多伦多证券交易所的股票和 ETF。RBC 费率尚未核实，请手动输入费用。未连接银行。',
+  'Canadian and US stocks and ETFs. US trades convert to CAD on each buy and sell. Fees are estimates.':
+    '加拿大和美国股票与 ETF。每笔美股买卖均单独换汇，费用为估算值。',
+  'Canadian or US ticker or company': '加拿大或美国股票代码或公司',
+  'Bank of Canada reference rate. Actual rates vary.': '加拿大央行参考汇率，实际汇率可能不同。',
+  'Estimated FX fee': '预计换汇费',
+  'Market closed.': '已休市。',
+  'Invalid shares or exchange rate. Review again.': '股数或汇率无效，请重新确认。',
+  'USD/CAD rate unavailable. Try again later.': '暂无美元兑加元汇率，请稍后再试。',
+  'Market closed, quote stale or price or FX changed. Review again.':
+    '市场已关闭、报价过期或价格及汇率有变，请重新确认。',
+  'Only supported Canadian stocks and ETFs in CAD are tradable.': '仅支持以加元交易的加拿大股票和 ETF。',
   'Open paper account': '开设模拟账户',
   'Starting cash': '初始现金',
   'CAD simulator': '加元模拟账户',
