@@ -4,6 +4,10 @@
 
 ## Resume here
 
+**2026-12-28 UTC · CI and recovery.** GitHub Actions is active on main and PRs. Local actionlint, 25 unit/integration tests, build, Worker dry run and 21 Chromium tests passed. See [activation steps](docs/DEPLOY.md). The GitHub integration cannot manage Actions secrets or variables (403). Leave automatic deployment off pending recovery. No production changes.
+
+**Recovery lead.** [Codex Cloud](https://developers.openai.com/codex/environments/cloud-environments/) documents up to seven days of saved task state by default. Check the original task or ask Support for a copy promptly. The current VM has no M33 source in its Git objects, six archives or accessible build caches. Cloud task listing returned 401. If the original workspace is available, preserve changes on a new branch before syncing main. Exclude credentials and local data. Compare recovered source and migrations against production before enabling releases.
+
 **2026-12-28 UTC · Git baseline.** The editable source on `main` is M24. All 25 tests and the build passed. The `recovery/m33` branch preserves compiled production files under `recovery/m33/`. Recover the newer TypeScript and migrations before deploying. No live changes.
 
 **2026-12-28 UTC · Environment restored, source behind production.** Local M24 passed 25 tests. Git origin advertised no refs. Cloudflare reports M33 (2485e0df-0ba2-4fc1-bdb0-6c24f551a959) at 100%. Compiled Worker and web assets saved in /workspace/scratch/M33.kj0qQI, no original source maps found. No deployment. Recover M33 source before release work. The live CAD flow rejects closed orders. [RBC comparison](https://www.rbcdirectinvesting.com/gosmart-for-new-investors/gosmart-comparison/) confirms [extended hours](https://www.rbcdirectinvesting.com/trading-tools-research/pre-market-after-hours-trading.html). Verify next-session order handling separately.
