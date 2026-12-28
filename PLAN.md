@@ -70,7 +70,7 @@ Show the next US equity opening date at 9:30 AM Eastern in Pending orders and cl
 | Target price | Sell at $150 or buy at $100 | Price is at or above $150 for this sell, or at or below $100 for this buy |
 | Percentage change | Sell after a 5% rise or buy after a 10% drop | From a $100 reference, at or above $105 for this sell, or at or below $90 for this buy |
 
-Either side can use either direction. Freeze the selected last price or average cost at review. Each rule is independent and runs once. Check funds and shares on creation and again at execution. Pending orders reserve neither. Reject the whole order if funds or shares are insufficient at execution.
+Either side can use either direction. Freeze the selected last price or average cost at review. Each rule is independent and runs once. Check funds and shares on creation and again at execution. Pending Market buys reserve cash immediately at the last server quote for next-open orders or at the trigger price for automatic orders. A $50,000 reservation leaves $50,000 of a $100,000 balance available to other buys. Protect the other holds during settlement, release on cancellation or rejection, and include reserved cash in equity. Sells do not reserve shares. Reject the whole order if funds or shares are insufficient at execution.
 
 Use the observed eligible quote as the fill price. A check roughly once a minute can miss a brief crossing or produce a different price from the opening print. A stale or missing quote leaves the order pending. Cancellation, retries and concurrent checks must never produce duplicate fills.
 

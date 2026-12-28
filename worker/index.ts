@@ -227,7 +227,9 @@ app.get('/portfolio', async (c) => {
   return c.json({
     income: credits?.results,
     reinvest: !!wallet.results[0]?.reinvest,
-    orders: scheduled?.results,
+    orders: scheduled?.results.map(({ reservedCash, ...order }) =>
+      reservedCash ? { ...order, reservedCash } : order,
+    ),
     cash: wallet.results[0]?.cash ?? initialCash,
     positions: positions.results as Position[],
     trades: trades.results as Fill[],

@@ -334,8 +334,13 @@ const zh: Record<string, string> = {
   'Pending orders': '待执行委托',
   'Hide past orders': '收起历史委托',
   'Past orders (': '历史委托 (',
-  'Each order runs once. Cash and shares stay available until the order fills.':
-    '每项委托仅执行一次。成交前资金与股票仍可使用。',
+  'Reserved cash': '预留资金',
+  'Buying power after trade': '交易后购买力',
+  'Estimated buying power after reservation': '预计预留后购买力',
+  'Pending buys reduce buying power until filled, cancelled or rejected.':
+    '买单预留资金，直至成交、撤销或被拒绝。',
+  'Insufficient buying power. Cancel a pending buy or reduce the quantity.':
+    '购买力不足。请撤销待执行买单或减少数量。',
   Checked: '上次检查',
   Created: '创建于',
   from: '参考',

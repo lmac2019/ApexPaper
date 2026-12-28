@@ -143,7 +143,16 @@ export type OrderCondition =
   | { kind: 'open' }
   | { kind: 'price'; direction: Direction; target: number }
   | { kind: 'percent'; direction: Direction; reference: Reference; base: number; bps: number }
+export function buyingPower(portfolio: Portfolio) {
+  const reserved =
+    portfolio.orders?.reduce(
+      (sum, o) => (o.status === 'pending' && o.side === 'Buy' ? sum + (o.reservedCash ?? 0) : sum),
+      0,
+    ) ?? 0
+  return Math.max(0, portfolio.cash - reserved)
+}
 export type MarketOrder = {
+  reservedCash?: number
   id: string
   symbol: string
   side: Side

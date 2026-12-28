@@ -30,3 +30,7 @@ The comparison runs two Miniflare instances with separate disposable D1 database
 The rebuild branch workflow now runs the comparison before the full browser suite. GitHub run [52314592398](https://github.com/lmac2019/ApexPaper/actions/runs/52314592398) passed 39 unit and integration tests and 23 browser tests before that workflow change.
 
 A read-only production sample on 2026-12-28 around 14:25 UTC returned 410 Canadian and 183 US active listings. Canadian search and Analyze matches both returned ANTH.TO first for Anthropic. AAPL, RY.TO and Canadian-account AAPL quotes were closed. These are point-in-time observations. Screening counts vary by session and provider availability.
+
+## Intentional change after M33
+
+Pending Market buys now reserve buying power. The original Worker allowed multiple orders to use the same cash. The 138 baseline responses cover shared behavior. The new reservation tests in tests/orders.test.ts and tests/app.spec.ts cover this change separately. Migration 0011 is required for release. It backfills pending buys with a known target or observed price. Legacy next-open buys without either price keep their execution-time affordability check and have no advance reservation. Review any such orders before rollout.

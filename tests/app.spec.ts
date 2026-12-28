@@ -444,6 +444,7 @@ test('Market ticket reviews queued orders and both directions of fixed and relat
     const order = {
       ...body,
       ...condition,
+      reservedCash: body.side === 'Buy' ? body.shares * (triggerPrice(condition) ?? 12000) : 0,
       target: triggerPrice(condition),
       status: 'pending',
       created: Date.now(),
@@ -468,6 +469,12 @@ test('Market ticket reviews queued orders and both directions of fixed and relat
     await expect(page.locator('.order-row')).toHaveCount(n)
   }
   await confirm('Queue buy', 'Next regular session', 1)
+  await expect(page.locator('.summary')).toContainText('$99,880.00')
+  await expect(page.locator('.summary')).toContainText('$101,200.00')
+  await expect(page.locator('.order-book')).toContainText('Reserved cash $120.00')
+  await button('Max').click()
+  await expect(page.locator('#qty')).toHaveValue('832')
+  await page.locator('#qty').fill('1')
   await expect(page.locator('.order-book .next-open time')).toHaveAttribute('datetime', /T1[34]:30:00.000Z/)
   await type.selectOption('percent')
   const percent = page.getByRole('textbox', { name: 'Percentage change' })
@@ -495,6 +502,7 @@ test('Market ticket reviews queued orders and both directions of fixed and relat
   await page.setViewportSize({ width: 360, height: 800 })
   await page.locator('.cancel-order').first().click()
   await expect(page.locator('.cancel-order')).toHaveCount(4)
+  await expect(page.locator('.summary')).toContainText('$99,792.00')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
   await page.locator('.avatar').click()
   await page.locator('.advanced summary').click()

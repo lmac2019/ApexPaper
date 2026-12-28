@@ -9,6 +9,7 @@ import {
   type Side,
   percent,
   usd,
+  buyingPower,
   type Feed,
   type RankedStock,
   type PriceHistory,
@@ -154,7 +155,7 @@ export function QuickTicket({
             feed={feed}
             quote={quote.data}
             stale={quote.isFetching || accountStale}
-            cash={portfolio.cash}
+            cash={buyingPower(portfolio)}
             owned={holding?.shares ?? 0}
             averageCost={holding?.shares ? Math.round(holding.basis / holding.shares) : 0}
             authenticated={authenticated}

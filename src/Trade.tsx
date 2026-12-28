@@ -260,8 +260,13 @@ export function Trade({
             >
               {usd(review.total)}
             </Pair>
+            {review.condition && !sell && (
+              <Pair label={tr('Estimated buying power after reservation')}>{usd(cash - review.total)}</Pair>
+            )}
             {!review.condition && (
-              <Pair label={tr('Cash after trade')}>{usd(cash + (sell ? 1 : -1) * review.total)}</Pair>
+              <Pair label={tr(market ? 'Buying power after trade' : 'Cash after trade')}>
+                {usd(cash + (sell ? 1 : -1) * review.total)}
+              </Pair>
             )}
           </div>
           {review.condition ? (

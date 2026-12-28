@@ -1,11 +1,18 @@
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { Hono } from 'hono'
 import { getPlatformProxy, unstable_splitSqlQuery } from 'wrangler'
 import type { Env } from '../worker/auth'
 import { orders, listOrders, processMarketOrders, regularWindow } from '../worker/orders'
-import { triggerPrice, type Feed, type MarketOrder, type OrderCondition, type Side } from '../shared'
+import {
+  buyingPower,
+  triggerPrice,
+  type Feed,
+  type MarketOrder,
+  type OrderCondition,
+  type Side,
+} from '../shared'
 
 test('automatic orders use inclusive directional cents and Eastern trading hours', () => {
   const rule = { kind: 'percent', base: 10001, bps: 500, reference: 'last' } as const
@@ -17,7 +24,7 @@ test('automatic orders use inclusive directional cents and Eastern trading hours
     assert(!regularWindow(Date.parse(value)))
 })
 
-test('queued and conditional orders settle once and remain isolated in local D1', async (t) => {
+async function setupOrders(t: TestContext) {
   const proxy = await getPlatformProxy<Env>({ persist: false })
   t.after(() => proxy.dispose())
   const db = proxy.env.DB
@@ -45,6 +52,96 @@ test('queued and conditional orders settle once and remain isolated in local D1'
       { method: 'POST', headers: { user, 'content-type': 'application/json' }, body: JSON.stringify(data) },
       proxy.env,
     )
+  return { db, post }
+}
+
+test('pending buys reserve cash across symbols and protect other orders during a price gap', async (t) => {
+  const { db, post } = await setupOrders(t)
+  const start = Date.parse('2026-06-22T13:30:00Z')
+  let now = start - 60000
+  t.mock.method(Date, 'now', () => now)
+  const realFetch = globalThis.fetch
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init: RequestInit) => {
+    if (!String(input).startsWith('https://query1.finance.yahoo.com/')) return realFetch(input, init)
+    const symbol = new URL(String(input)).pathname.split('/').at(-1)!
+    const price = now < start ? 100 : symbol === 'AAPL' ? 101 : 99
+    const stamp = now < start ? start / 1000 - 86400 : now / 1000 - 1
+    return Response.json({
+      chart: {
+        result: [
+          {
+            meta: {
+              symbol,
+              regularMarketPrice: price,
+              regularMarketTime: stamp,
+              chartPreviousClose: 100,
+              instrumentType: 'EQUITY',
+              exchangeName: 'NMS',
+              currency: 'USD',
+              currentTradingPeriod: { regular: { start: start / 1000, end: start / 1000 + 23400 } },
+            },
+            timestamp: [stamp],
+            indicators: { quote: [{ close: [price] }] },
+          },
+        ],
+      },
+    })
+  })
+  const buy = (symbol: string, shares: number) => ({
+    id: crypto.randomUUID(),
+    symbol,
+    side: 'Buy',
+    shares,
+    condition: { kind: 'open' },
+  })
+  const power = async () =>
+    buyingPower({
+      cash: 10000000,
+      trades: [],
+      positions: [],
+      favorites: [],
+      orders: (await listOrders(db, 'a').all<MarketOrder>()).results,
+    })
+  const first = buy('AAPL', 500)
+  assert.equal((await post('', first)).status, 201)
+  assert.equal((await post('', first)).status, 200)
+  assert.equal(await power(), 5000000)
+  assert.equal((await post('', buy('MSFT', 501))).status, 409)
+  const competing = [buy('MSFT', 500), buy('NVDA', 500)]
+  const results = await Promise.all(competing.map((order) => post('', order)))
+  assert.deepEqual(results.map((r) => r.status).sort(), [201, 409])
+  assert.equal(await power(), 0)
+  const immediate = (feed: string) =>
+    db
+      .prepare(
+        "INSERT INTO trades(owner,feed,requestId,symbol,side,shares,price,quoteTime,created) VALUES('a',?,?,'MSFT','Buy',1,10000,1,1)",
+      )
+      .bind(feed, crypto.randomUUID())
+      .run()
+  await assert.rejects(immediate('market'), /Insufficient cash/)
+  await immediate('practice')
+  const winner = competing[results.findIndex((r) => r.status === 201)]
+  assert.equal((await post('/' + winner.id + '/cancel', {})).status, 200)
+  assert.equal(await power(), 5000000)
+  assert.equal((await post('', buy('MSFT', 500))).status, 201)
+  now = start + 10000
+  await processMarketOrders(db)
+  const rows = (await listOrders(db, 'a').all<MarketOrder>()).results
+  assert.equal(rows.find((o) => o.id === first.id)?.status, 'rejected')
+  assert.equal(rows.filter((o) => o.status === 'filled').length, 1)
+  assert.equal(
+    rows.reduce((n, o) => n + (o.reservedCash ?? 0), 0),
+    0,
+  )
+  assert.equal(
+    await db.prepare("SELECT cash FROM wallets WHERE owner='a' AND feed='market'").first('cash'),
+    5050000,
+  )
+  await immediate('market')
+})
+
+test('queued and conditional orders settle once and remain isolated in local D1', async (t) => {
+  const { db, post } = await setupOrders(t)
   const queued = async () => (await listOrders(db, 'a').all<MarketOrder>()).results
   const state = async (id: string) => (await queued()).find((o) => o.id === id)!
   const balance = () =>
@@ -125,6 +222,8 @@ test('queued and conditional orders settle once and remain isolated in local D1'
     400,
   )
   assert.equal((await state(dip.id)).target, 10800)
+  assert.equal((await state(dip.id)).reservedCash, 21600)
+  assert.equal((await state(limit.id)).reservedCash, 10000)
   await processMarketOrders(db)
   assert.equal(await fills(), 0)
   now = start + 10000

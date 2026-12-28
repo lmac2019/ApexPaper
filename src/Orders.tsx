@@ -278,7 +278,7 @@ export function Orders({
       </div>
       {pending.length > 0 && <NextOpen />}
       {pending.length > 0 && (
-        <small>{tr('Each order runs once. Cash and shares stay available until the order fills.')}</small>
+        <small>{tr('Pending buys reduce buying power until filled, cancelled or rejected.')}</small>
       )}
       {(expanded ? [...pending, ...past] : pending).map((o) => (
         <div className="order-row" key={o.id}>
@@ -291,6 +291,11 @@ export function Orders({
           </strong>
           <div>
             {description(o, tr)}
+            {o.status === 'pending' && !!o.reservedCash && (
+              <small>
+                {tr('Reserved cash')} {usd(o.reservedCash)}
+              </small>
+            )}
             {o.kind === 'percent' && (
               <small>
                 {relative(o.direction!, o.bps!)}

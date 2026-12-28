@@ -19,6 +19,7 @@ import {
 import '@fontsource-variable/inter/wght.css'
 import './styles.css'
 import {
+  buyingPower,
   type Feed,
   type Period,
   type Portfolio,
@@ -419,7 +420,9 @@ function Dashboard({ profile }: { profile: Profile }) {
                     {daily === null ? '—' : <Change value={daily} base={value - daily} />}
                   </Metric>
                 )}
-                <Metric label={tr('Buying power')}>{user && !portfolio.data ? '—' : usd(data.cash)}</Metric>
+                <Metric label={tr('Buying power')}>
+                  {user && !portfolio.data ? '—' : usd(buyingPower(data))}
+                </Metric>
               </div>
             </div>
             {portfolio.isError && (
@@ -535,7 +538,7 @@ function Dashboard({ profile }: { profile: Profile }) {
                     feed={feed}
                     quote={stock.data}
                     stale={stock.isError || portfolio.isError || (!!user && !portfolio.data)}
-                    cash={data.cash}
+                    cash={buyingPower(data)}
                     owned={holding?.shares ?? 0}
                     averageCost={holding?.shares ? Math.round(holding.basis / holding.shares) : 0}
                     authenticated={!!user}

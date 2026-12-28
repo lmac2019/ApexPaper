@@ -28,7 +28,9 @@ const columns =
   'id,symbol,side,shares,kind,direction,target,reference,base,bps,status,created,checked,resolved,observedPrice,quoteTime'
 export function listOrders(db: D1Database, owner: string) {
   return db
-    .prepare('SELECT ' + columns + ' FROM market_orders WHERE owner=? ORDER BY created DESC')
+    .prepare(
+      `SELECT ${columns}, CASE WHEN status='pending' THEN reservedCash ELSE 0 END AS reservedCash FROM market_orders WHERE owner=? ORDER BY created DESC`,
+    )
     .bind(owner)
 }
 
@@ -80,15 +82,15 @@ orders.post('/', async (c) => {
   const balances = await db
     .prepare(
       `
-    SELECT coalesce((SELECT cash FROM wallets WHERE owner=?1 AND feed='market'),?3) AS cash,
+    SELECT
       coalesce((SELECT shares FROM positions WHERE owner=?1 AND symbol=?2 AND feed='market'),0) AS owned,
       (SELECT basis FROM positions WHERE owner=?1 AND symbol=?2 AND feed='market') AS basis
   `,
     )
-    .bind(owner, symbol, initialCash)
-    .first<{ cash: number; owned: number; basis: number | null }>()
+    .bind(owner, symbol)
+    .first<{ owned: number; basis: number | null }>()
   if (!balances) throw new Error('Missing balance')
-  const { cash, owned, basis } = balances
+  const { owned, basis } = balances
   if (reference) {
     // Lock the price the user actually reviewed. A small tick during
     // confirmation should not change the target or require another review.
@@ -96,22 +98,45 @@ orders.post('/', async (c) => {
     if (reference === 'last' ? !base || Math.abs(base - q.price) * 100 > base : base !== cost)
       return c.json({ error: 'Reference price changed. Close this review and check the new trigger.' }, 409)
   }
-  if (side === 'Sell' ? shares > owned : shares * (target ?? q.price) > cash)
+  if (side === 'Sell' && shares > owned)
     return c.json({ error: 'Insufficient cash or shares for this order.' }, 409)
   const created = Date.now()
+  const reserved = side === 'Buy' ? shares * (target ?? q.price) : 0
+  // Check and acquire buying power in one write, even across concurrent tabs.
+  // The server's quote or validated trigger fixes the hold until resolution.
   const row = await db
     .prepare(
       `
-    INSERT INTO market_orders(owner,id,symbol,side,shares,kind,direction,target,reference,base,bps,created)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(owner,id) DO NOTHING RETURNING ${columns}
+    INSERT INTO market_orders(owner,id,symbol,side,shares,kind,direction,target,reference,base,bps,created,reservedCash)
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13
+    WHERE ?4='Sell' OR ?13 + (
+      SELECT coalesce(sum(reservedCash),0) FROM market_orders
+      WHERE owner=?1 AND status='pending' AND side='Buy'
+    ) <= coalesce((SELECT cash FROM wallets WHERE owner=?1 AND feed='market'),?14)
+    ON CONFLICT(owner,id) DO NOTHING RETURNING ${columns}
   `,
     )
-    .bind(owner, id, symbol, side, shares, condition.kind, dir, target, reference, base, bps, created)
+    .bind(
+      owner,
+      id,
+      symbol,
+      side,
+      shares,
+      condition.kind,
+      dir,
+      target,
+      reference,
+      base,
+      bps,
+      created,
+      reserved,
+      initialCash,
+    )
     .first<MarketOrder>()
   if (row) return c.json(row, 201)
   const duplicate = await lookup()
   if (duplicate) return existing(duplicate)
-  throw new Error('Order unavailable')
+  return c.json({ error: 'Insufficient buying power. Cancel a pending buy or reduce the quantity.' }, 409)
 })
 
 orders.post('/:id/cancel', async (c) => {
@@ -179,7 +204,10 @@ function evaluate(db: D1Database, o: Due, q: Quote | undefined, now: number) {
       `
     UPDATE market_orders SET checked=?1,resolved=?1,observedPrice=?2,quoteTime=?3,
       status=CASE
-        WHEN side='Buy' AND shares*?2>coalesce((SELECT cash FROM wallets WHERE owner=?4 AND feed='market'),?6) THEN 'rejected'
+        WHEN side='Buy' AND shares*?2 + (
+          SELECT coalesce(sum(reservedCash),0) FROM market_orders
+          WHERE owner=?4 AND status='pending' AND side='Buy' AND id<>?5
+        ) > coalesce((SELECT cash FROM wallets WHERE owner=?4 AND feed='market'),?6) THEN 'rejected'
         WHEN side='Sell' AND shares>coalesce((SELECT shares FROM positions WHERE owner=?4 AND feed='market' AND symbol=market_orders.symbol),0) THEN 'rejected'
         ELSE 'filled' END
     WHERE owner=?4 AND id=?5 AND status='pending'
