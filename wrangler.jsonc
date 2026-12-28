@@ -1,0 +1,25 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "apexpaper",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-04-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "triggers": { "crons": ["* 13-20 * * MON-FRI"] },
+  "preview_urls": false,
+  "vars": { "DEFAULT_FEED": "market" },
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"],
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "apexpaper",
+      "database_id": "1a646b02-df38-48e1-8a4c-14789b78d359",
+      "migrations_dir": "migrations",
+    },
+  ],
+  "minify": true,
+}

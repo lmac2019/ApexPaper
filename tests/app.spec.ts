@@ -1,0 +1,779 @@
+import { test, expect, type Page } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+const pass = randomUUID()
+async function register(page: Page, email: string) {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.getByText('New here? Create account').click()
+  await page.getByLabel('Name', { exact: true }).fill('Demo User')
+  await page.getByLabel('Email', { exact: true }).fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(pass)
+  const submit = page.getByRole('button', { name: 'Create account', exact: true })
+  const response = page.waitForResponse((r) => r.url().endsWith('/api/auth/sign-up/email'))
+  await submit.click()
+  const result = await response
+  if (result.status() === 429) {
+    // The tests share one IP. Respect Better Auth's signup window.
+    await new Promise((resolve) =>
+      setTimeout(resolve, 1000 * (1 + Number(result.headers()['retry-after'] || 10))),
+    )
+    await submit.click()
+  }
+  await expect(page.getByRole('button', { name: 'My account' })).toBeVisible()
+}
+async function trade(page: Page, side: string, shares: string) {
+  await page.getByRole('button', { name: side, exact: true }).click()
+  await page.locator('#qty').fill(shares)
+  await page.getByText('Review order').click()
+  await page.getByText('Confirm paper ' + side.toLowerCase()).click()
+  await expect(page.locator('dialog')).toHaveCount(0)
+  await expect(page.locator('tbody tr').first().locator('.tag')).toHaveText(side)
+}
+test('personal account, watchlist, buy and sell, chart, sign back in', async ({ page }) => {
+  const email = randomUUID() + '@example.com'
+  page.on('pageerror', (err) => {
+    throw err
+  })
+  await register(page, email)
+  await page.getByRole('textbox', { name: 'Search symbol or company' }).fill('Apple')
+  await page.locator('.result').first().click()
+  await expect(page.locator('.ticket h2')).toHaveText('Trade AAPL')
+  await page.locator('.quote .star').click()
+  await page.getByText('Watchlist', { exact: true }).click()
+  await expect(page.locator('#list')).toContainText('AAPL')
+  await trade(page, 'Buy', '10')
+  await trade(page, 'Sell', '3')
+  await expect(page.locator('.sell-marker')).toHaveCount(1)
+  await expect(page.locator('.buy-marker')).toHaveCount(1)
+  await expect(page.locator('.chart g rect,.trade-tip')).toHaveCount(0)
+  for (const side of ['Buy', 'Sell']) {
+    const marker = page.locator('.' + side.toLowerCase() + '-marker')
+    await marker.scrollIntoViewIfNeeded()
+    const rect = (await marker.boundingBox())!
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
+    await expect(page.locator('.trade-tip')).toContainText(side)
+    const tip = (await page.locator('.trade-tip').boundingBox())!
+    const dot = (await marker.locator('circle').boundingBox())!
+    const center = dot.y + dot.height / 2
+    expect(Math.min(Math.abs(tip.y - center), Math.abs(tip.y + tip.height - center))).toBeCloseTo(13, 0)
+    expect(tip.x).toBeLessThanOrEqual(dot.x + dot.width / 2 + 1)
+    expect(tip.x + tip.width).toBeGreaterThanOrEqual(dot.x + dot.width / 2 - 1)
+    await expect(page.locator('.chart .tip')).toHaveCount(0)
+    await page.mouse.move(0, 0)
+    await expect(page.locator('.trade-tip')).toHaveCount(0)
+    await page
+      .locator('.recent tbody tr')
+      .first()
+      .getByRole('button', { name: side + ' AAPL' })
+      .click()
+    await expect(page.locator('dialog .segment .active')).toHaveText(side)
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+  await page.locator('.chart').focus()
+  await page.keyboard.press('Tab')
+  await expect(page.locator('.trade-tip')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.trade-tip')).toHaveCount(0)
+  await page.getByText('S&P 500', { exact: true }).click()
+  await expect(page.locator('.legend')).toContainText('S&P 500')
+  await page.locator('#theme').click()
+  await page.getByRole('button', { name: 'Portfolio', exact: true }).click()
+  await expect(page.locator('tbody td').nth(1)).toHaveText('7')
+  await expect(page.locator('tbody .percent')).toHaveCount(1)
+  for (const side of ['Buy', 'Sell']) {
+    await page.getByRole('button', { name: side + ' AAPL', exact: true }).click()
+    await expect(page.getByRole('dialog')).toContainText('Trade AAPL')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+  await page.getByRole('button', { name: 'My account' }).click()
+  await page.getByText('Sign out').click()
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await page.getByLabel('Email', { exact: true }).fill(email)
+  await page.getByLabel('Password', { exact: true }).fill(pass)
+  await page.locator('form button[type=submit]').click()
+  await expect(page.locator('#theme')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.quote .star')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('tbody tr')).toHaveCount(2)
+  await page.locator('.avatar').click()
+  await page.locator('.advanced summary').click()
+  await page.getByRole('button', { name: 'History', exact: true }).click()
+  await expect(page.locator('tbody tr')).toHaveCount(2)
+})
+test('server enforces ownership, idempotency, funds, shares and feed isolation', async ({
+  page,
+  context,
+  browser,
+}) => {
+  const post = (body: unknown) =>
+    page.request.post('/api/order?feed=practice', {
+      data: body,
+      headers: { Origin: 'http://localhost:3100' },
+    })
+  const endpoint = '/api/portfolio?feed=practice'
+  expect((await page.request.get(endpoint)).status()).toBe(401)
+  await register(page, randomUUID() + '@example.com')
+  expect((await page.request.get('/api/usage')).status()).toBe(403)
+  const { price } = await (await page.request.get('/api/quote?feed=practice&symbol=NVDA')).json()
+  const buy = { symbol: 'NVDA', side: 'Buy', shares: 500, estimate: price, requestId: randomUUID() }
+  expect((await post({ ...buy, price: 1 })).status()).toBe(400)
+  expect((await post({ ...buy, shares: -1 })).status()).toBe(400)
+  expect((await post({ ...buy, estimate: 1 })).status()).toBe(409)
+  const attempts = await Promise.all([post(buy), post(buy)])
+  expect(attempts.map((r) => r.status()).sort()).toEqual([200, 201])
+  expect((await post({ ...buy, requestId: randomUUID(), shares: 100000 })).status()).toBe(409)
+  const sell = { ...buy, side: 'Sell', shares: 400 }
+  const sells = await Promise.all([
+    post({ ...sell, requestId: randomUUID() }),
+    post({ ...sell, requestId: randomUUID() }),
+  ])
+  expect(sells.map((r) => r.status()).sort()).toEqual([201, 409])
+  const account = await (await context.request.get(endpoint)).json()
+  expect(account.trades.length).toBe(2)
+  expect(account.positions[0].shares).toBe(100)
+  expect((await (await page.request.get('/api/portfolio?feed=market')).json()).trades).toHaveLength(0)
+  const other = await browser.newPage()
+  await register(other, randomUUID() + '@example.com')
+  expect((await (await other.request.get(endpoint)).json()).trades).toHaveLength(0)
+  await other.close()
+})
+test('phone supports small screens, themes and comparisons', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 840 })
+  await page.goto('/')
+  await page.locator('#theme').click()
+  await page.getByText('XEQT', { exact: true }).click()
+  await page.getByText('Nasdaq', { exact: true }).click()
+  await expect(page.locator('.legend span')).toHaveCount(3)
+  await expect(page.locator('body')).toHaveCSS('width', '360px')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
+})
+
+test('owner sees distinct browsers, accounts and loads after a D1 grant', async ({ page }) => {
+  const { execFileSync } = await import('node:child_process')
+  await register(page, randomUUID() + '@example.com')
+  const me = await (await page.request.get('/api/me')).json()
+  expect(me.admin).toBe(false)
+  expect((await page.request.get('/api/usage')).status()).toBe(403)
+  execFileSync(process.execPath, ['scripts/owner.mjs', 'test', me.user.id])
+  await page.reload()
+  await page.getByRole('button', { name: 'My account' }).click()
+  await expect(page.getByText('Site activity')).toBeVisible()
+  await expect(page.locator('.analytics tbody tr')).toHaveCount(3)
+  const usage = async () => (await (await page.request.get('/api/usage')).json()).periods[0]
+  const before = await usage()
+  expect(before.users).toBeGreaterThan(0)
+  const visit = () =>
+    page.request.post('/api/visit', { data: { browser }, headers: { Origin: 'http://localhost:3100' } })
+  const browser = randomUUID()
+  await visit()
+  await visit()
+  const after = await usage()
+  expect(after.loads).toBe(before.loads + 2)
+  expect(after.browsers).toBe(before.browsers + 1)
+})
+
+test('polling refreshes the selected quote and stops when disabled', async ({ page }) => {
+  await page.clock.install()
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Auto · 15s' }).click()
+  const requested: string[] = []
+  page.on('request', (r) => {
+    if (r.url().includes('/api/quote?')) requested.push(r.url())
+  })
+  await page.clock.fastForward(15500)
+  await expect.poll(() => requested.length).toBeGreaterThan(0)
+  expect(requested[0]).toContain('symbol=NVDA')
+  await page.locator('#list .identity b').first().click()
+  await expect(page.locator('.quote .identity b')).toHaveText('SPY')
+  await expect(page.locator('.poll-state')).toContainText('Last checked')
+  await page.reload()
+  await expect(page.locator('.toggle')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.quote .identity b')).toHaveText('SPY')
+  requested.length = 0
+  await page.clock.fastForward(15500)
+  await expect.poll(() => requested.some((url) => url.includes('symbol=SPY'))).toBe(true)
+  await page.getByRole('button', { name: 'Auto · 15s' }).click()
+  const count = requested.length
+  await page.clock.fastForward(16000)
+  expect(requested.length).toBe(count)
+})
+
+test('market outage shows a warning and keeps sample prices out of the market account', async ({ page }) => {
+  await page.route('**/api/*?feed=market*', (route) =>
+    route.fulfill({ status: 503, json: { error: 'Prices unavailable.' } }),
+  )
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Switch feed. Current feed Practice' }).click()
+  await expect(page.locator('.quote')).toContainText('Prices unavailable.')
+  await expect(page.locator('.price')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Switch to practice', exact: true }).click()
+  await expect(page.locator('.quote')).toContainText('Simulated prices')
+})
+
+test('Practice range changes retain comparisons, show dates and keep stock on the switch to Market', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'How do Practice and Market data differ?' }).click()
+  await expect(page.locator('dialog')).toContainText('virtual money')
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  const input = page.getByRole('textbox', { name: 'Search symbol or company' })
+  for (const [name, ticker] of [
+    ['SpaceX', 'SPCX'],
+    ['Anthropic', 'ANT'],
+  ]) {
+    await input.fill(name)
+    await expect(page.locator('.result').first()).toContainText(ticker)
+    await input.press('Enter')
+    await expect(page.locator('.ticket h2')).toHaveText('Trade ' + ticker)
+  }
+  await page.getByText('S&P 500', { exact: true }).click()
+  await expect(page.locator('.legend span')).toHaveCount(2)
+  const paths = new Set<string | null>()
+  for (const period of ['1W', '1Y', '1M', '3M', '5Y', 'All', '1D']) {
+    await page.getByRole('button', { name: period, exact: true }).click()
+    await expect(page.locator('.range .active')).toHaveText(period)
+    await expect(page.locator('.legend span')).toHaveCount(2)
+    await expect(page.locator('.chart polyline')).toHaveCount(2)
+    if (period !== '1D') await expect(page.locator('.dates')).toContainText(/\d{4}/)
+    paths.add(await page.locator('.chart polyline').last().getAttribute('points'))
+  }
+  expect(paths.size).toBe(7)
+  await page.getByText('1Y', { exact: true }).click()
+  await expect(page.locator('.range .active')).toHaveText('1Y')
+  await page.route('**/api/*?feed=market*', (route) =>
+    route.fulfill({ status: 503, json: { error: 'Prices unavailable.' } }),
+  )
+  const switched = page.waitForRequest((req) => req.url().includes('quote?feed=market&symbol=ANT&period=1Y'))
+  await page.locator('.badge').click()
+  await switched
+  await expect(page.locator('.quote')).toContainText('Prices unavailable.')
+  await expect(page.locator('.price')).toHaveCount(0)
+})
+
+test('Practice search can continue in Market with the same query', async ({ page }) => {
+  await page.route('**/api/*?feed=market*', (route) =>
+    route.fulfill({ status: 503, json: { error: 'Prices unavailable.' } }),
+  )
+  await page.route('**/api/search?feed=market&q=Cisco', (route) =>
+    route.fulfill({ json: [{ symbol: 'CSCO', name: 'Cisco Systems' }] }),
+  )
+  await page.goto('/')
+  await page.getByRole('textbox', { name: 'Search symbol or company' }).fill('Cisco')
+  await page.locator('.market-search').click()
+  await expect(page.locator('.result').first()).toContainText('CSCO')
+  await expect(page.locator('.badge')).toHaveText('Market data')
+})
+
+test('a transient Practice chart failure retries once and a persistent error leaves a way back', async ({
+  page,
+}) => {
+  let attempts = 0
+  await page.route('**/api/quote?feed=practice&symbol=NVDA&period=1Y', (route) => {
+    attempts++
+    return attempts === 1
+      ? route.fulfill({ status: 503, json: { error: 'Temporarily unavailable' } })
+      : route.continue()
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: '1Y', exact: true }).click()
+  await expect(page.locator('.range .active')).toHaveText('1Y')
+  expect(attempts).toBe(2)
+  let failures = 0
+  await page.route('**/api/quote?feed=practice&symbol=NVDA&period=1W', (route) => {
+    failures++
+    return route.fulfill({ status: 503, json: { error: 'Temporarily unavailable' } })
+  })
+  await page.getByRole('button', { name: '1W', exact: true }).click()
+  await page.getByText('Return to 1D').click()
+  await expect(page.locator('.range .active')).toHaveText('1D')
+  expect(failures).toBe(2)
+  const missing = await page.request.get('/api/quote?feed=practice&symbol=UNKNOWN')
+  expect(missing.status()).toBe(404)
+})
+
+test('Replay saves fills at historical closes, enforces account and time boundaries and pauses during orders', async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(80000)
+  const { execFileSync } = await import('node:child_process')
+  const endpoint = '/api/replays'
+  const post = (path: string, data: unknown) =>
+    page.request.post(path, { data, headers: { Origin: 'http://localhost:3100' } })
+  expect((await page.request.get(endpoint)).status()).toBe(401)
+  await register(page, randomUUID() + '@example.com')
+  const userId = (await (await page.request.get('/api/me')).json()).user.id
+  expect(userId).toMatch(/^[A-Za-z0-9_-]+$/)
+  expect((await post(endpoint, { symbol: 'AAPL', start: '2100-01-01' })).status()).toBe(400)
+  expect((await post(endpoint, { symbol: 'AAPL', start: '2025-01-01', bars: [] })).status()).toBe(400)
+  const id = randomUUID(),
+    path = endpoint + '/' + id
+  const bars = Array.from({ length: 24 }, (_, i) => ({
+    time: Date.UTC(2025, 0, 2 + i),
+    price: 10000 + 100 * i,
+    benchmark: 500000 + 1000 * i,
+  }))
+  execFileSync(process.execPath, [
+    'scripts/local.mjs',
+    'd1',
+    'execute',
+    'apexpaper',
+    '--local',
+    '--persist-to',
+    '.wrangler/e2e',
+    '--command',
+    "INSERT INTO replay_sessions(id,owner,symbol,start,created,bars) VALUES('" +
+      id +
+      "','" +
+      userId +
+      "','AAPL','2025-01-02',1,'" +
+      JSON.stringify(bars) +
+      "')",
+  ])
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await page.locator('.avatar').click()
+  await page.locator('.advanced summary').click()
+  await button('Replay').click()
+  await page.locator('.replay-saved button').first().click()
+  await expect(page.locator('.replay-date')).toHaveText('Jan 2, 2025')
+  await expect(page.locator('.replay')).not.toContainText('$123.00')
+  await trade(page, 'Buy', '10')
+  await button('Next day').click()
+  await expect(page.locator('.replay-date')).toHaveText('Jan 3, 2025')
+  await expect(page.locator('.stats')).toContainText('$100,010.00')
+  await trade(page, 'Sell', '3')
+  await expect(page.locator('.sell-marker')).toHaveCount(1)
+  await expect(page.locator('.buy-marker')).toHaveCount(1)
+  const state = async () => (await page.request.get(path)).json()
+  const saved = await state()
+  expect(saved.shares).toBe(7)
+  expect(saved.cash).toBe(9930300)
+  const order = { side: 'Sell', shares: 3, requestId: saved.trades[1].requestId }
+  expect((await post(path, { cursor: 1, order })).status()).toBe(200)
+  expect((await post(path, { cursor: 0, order: { ...order, requestId: randomUUID() } })).status()).toBe(409)
+  expect(
+    (await post(path, { cursor: 1, order: { ...order, shares: 8, requestId: randomUUID() } })).status(),
+  ).toBe(409)
+  expect(
+    (
+      await post(path, {
+        cursor: 1,
+        order: { ...order, shares: 100000, side: 'Buy', requestId: randomUUID() },
+      })
+    ).status(),
+  ).toBe(409)
+  expect((await post(path, { cursor: 1, order: { ...order, price: 1 } })).status()).toBe(400)
+  expect((await post(path, { cursor: 30, order })).status()).toBe(400)
+  expect((await state()).trades).toHaveLength(2)
+  await button('5×').click()
+  await button('Play').click()
+  await expect(page.locator('.replay-date')).not.toHaveText('Jan 3, 2025')
+  await page.locator('#qty').focus()
+  await expect(button('Play')).toBeVisible()
+  await button('Replays').click()
+  await page.reload()
+  await page.locator('.replay-saved button').first().click()
+  await expect(page.locator('tbody tr')).toHaveCount(2)
+  await expect(page.locator('.ticket')).toContainText('7 owned')
+  await page.setViewportSize({ width: 360, height: 810 })
+  await button('20×').click()
+  await button('Play').click()
+  await expect(button('Next day')).toBeDisabled()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
+  for (const feed of ['market', 'practice']) {
+    const data = await (await page.request.get('/api/portfolio?feed=' + feed)).json()
+    expect(data.cash).toBe(10000000)
+    expect(data.trades).toHaveLength(0)
+  }
+  const other = await browser.newPage()
+  await register(other, randomUUID() + '@example.com')
+  expect((await other.request.get(path)).status()).toBe(404)
+  expect(
+    (
+      await other.request.post(path, { data: { cursor: 1 }, headers: { Origin: 'http://localhost:3100' } })
+    ).status(),
+  ).toBe(404)
+  expect(await (await other.request.get(endpoint)).json()).toEqual([])
+  await other.close()
+})
+
+test('Market ticket reviews queued orders and both directions of fixed and relative triggers', async ({
+  page,
+}) => {
+  const orders: {
+    id: string
+    symbol: string
+    side: string
+    shares: number
+    status: string
+    target?: number
+    created: number
+  }[] = []
+  const { triggerPrice } = await import('../shared')
+  const base = await (await page.request.get('/api/quote?feed=practice&symbol=NVDA')).json()
+  await page.route('**/api/me', (r) =>
+    r.fulfill({ json: { defaultFeed: 'market', user: { id: 'fixture', name: 'Test' }, admin: false } }),
+  )
+  await page.route('**/api/portfolio?feed=market', (r) =>
+    r.fulfill({
+      json: {
+        cash: 10000000,
+        trades: [],
+        favorites: [],
+        orders,
+        positions: [{ symbol: 'NVDA', basis: 100000, shares: 10 }],
+      },
+    }),
+  )
+  await page.route('**/api/active?feed=market', (r) => r.fulfill({ json: [] }))
+  await page.route('**/api/quote?feed=market*', (r) =>
+    r.fulfill({
+      json: { ...base, marketState: 'closed', price: 12000, reason: 'Market closed.', eligible: false },
+    }),
+  )
+  await page.route('**/api/orders?feed=market', (r) => {
+    const { condition, ...body } = r.request().postDataJSON()
+    expect(['id', 'shares', 'side', 'symbol']).toEqual(Object.keys(body).sort())
+    const order = {
+      ...body,
+      ...condition,
+      target: triggerPrice(condition),
+      status: 'pending',
+      created: Date.now(),
+    }
+    orders.push(order)
+    return r.fulfill({ status: 201, json: order })
+  })
+  await page.route('**/api/orders/*/cancel?feed=market', (r) => {
+    const id = r.request().url().split('/').at(-2)
+    orders.find((o) => o.id === id)!.status = 'cancelled'
+    return r.fulfill({ json: { ok: true } })
+  })
+  await page.goto('/')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const type = page.getByLabel('Order type')
+  await expect(type).toContainText('Next market open')
+  await expect(page.locator('.order-fields .next-open time')).toContainText('9:30 AM ET')
+  const confirm = async (label: string, expected: string, n: number) => {
+    await button('Review order').click()
+    await expect(page.locator('dialog')).toContainText(expected)
+    await button(label).click()
+    await expect(page.locator('.order-row')).toHaveCount(n)
+  }
+  await confirm('Queue buy', 'Next regular session', 1)
+  await expect(page.locator('.order-book .next-open time')).toHaveAttribute('datetime', /T1[34]:30:00.000Z/)
+  await type.selectOption('percent')
+  const percent = page.getByRole('textbox', { name: 'Percentage change' })
+  await expect(button('Review order')).toBeDisabled()
+  await percent.fill('100')
+  await expect(button('Review order')).toBeDisabled()
+  await percent.fill('10')
+  await confirm('Create automatic buy', 'At or below $108.00', 2)
+  await type.selectOption('price')
+  const price = page.getByLabel('Target price in dollars')
+  await price.fill('100')
+  await confirm('Create automatic buy', 'At or below $100.00', 3)
+  await button('Sell').click()
+  await price.fill('150')
+  await page.locator('#qty').fill('2')
+  await confirm('Create automatic sell', 'At or above $150.00', 4)
+  await type.selectOption('percent')
+  await percent.fill('5')
+  await expect(page.getByLabel('Reference')).toHaveValue('cost')
+  await page.getByLabel('Reference').selectOption('last')
+  await expect(page.locator('.trigger-preview')).toContainText('$126.00')
+  await page.getByLabel('Reference').selectOption('cost')
+  await confirm('Create automatic sell', 'At or above $105.00', 5)
+  expect(orders.map((o) => o.target)).toEqual([null, 10800, 10000, 15000, 10500])
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.locator('.cancel-order').first().click()
+  await expect(page.locator('.cancel-order')).toHaveCount(4)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
+  await page.locator('.avatar').click()
+  await page.locator('.advanced summary').click()
+  await button('History').click()
+  await expect(page.locator('.order-book')).toContainText('Cancelled')
+  await expect(page.locator('.order-book')).toContainText('Pending orders 4')
+})
+
+test('Most active reveals each symbol once after index fund shortcuts and remains separate from Watchlist', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 812 })
+  const ranking = (await (await page.request.get('/api/active?feed=practice')).json()) as { symbol: string }[]
+  await page.goto('/')
+  await page.getByText('Stock list').click()
+  const rows = page.locator('#list .identity b')
+  await expect(rows).toHaveCount(20)
+  for (const count of [40, 60, ranking.length]) {
+    await page.locator('#list .rows').evaluate((node) => (node.scrollTop = node.scrollHeight))
+    await expect(rows).toHaveCount(count)
+  }
+  const symbols = await rows.allTextContents()
+  expect(symbols).toEqual([
+    'SPY',
+    'QQQ',
+    ...ranking.map((s) => s.symbol).filter((s) => !['SPY', 'QQQ'].includes(s)),
+  ])
+  expect(new Set(symbols).size).toBe(symbols.length)
+  await page.getByRole('button', { name: 'Watchlist', exact: true }).click()
+  await expect(rows).toHaveCount(0)
+  await page.getByRole('button', { name: 'Most active', exact: true }).click()
+  await expect(rows.first()).toHaveText('SPY')
+  await page.getByRole('button', { name: 'Open Analyze' }).click()
+  await expect(page).toHaveURL(/#analyze$/)
+  await expect(page.locator('.performance tbody tr')).toHaveCount(20)
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  await expect(page.locator('.performance tbody tr')).toHaveCount(40)
+  const entry = page.locator('.browse-name button[aria-label^="View"]').nth(30)
+  const symbol = await entry.locator('b').innerText()
+  await entry.click()
+  await expect(page.locator('.ticket h2')).toHaveText('Trade ' + symbol)
+  await page.goBack()
+  await expect(entry.locator('b')).toBeInViewport()
+  await expect(entry.locator('b')).toHaveText(symbol)
+})
+test('Analyze filters, sorts all results, saves a favorite and buys from a phone with review', async ({
+  page,
+}) => {
+  await register(page, randomUUID() + '@example.com')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Analyze').click()
+  const prices = page.locator('.performance tbody tr')
+  await expect(prices.first().locator('.return b')).toHaveCount(3)
+  await button('Year').click()
+  await expect(page.locator('th[aria-sort="descending"]')).toHaveText('Year')
+  await expect(page.locator('.browse-info')).not.toContainText('Sorting')
+  const changes = await prices.locator('td:nth-child(5) b').allTextContents()
+  expect(changes.length).toBe(20)
+  expect(changes.map(parseFloat)).toEqual(changes.map(parseFloat).sort((a, b) => b - a))
+  await page.setViewportSize({ width: 360, height: 810 })
+  await page.locator('#theme').click()
+  await button('ETFs').click()
+  await expect(page.locator('.etf')).toHaveCount(18)
+  await page.getByLabel('Sort listings').selectOption('')
+  await page.getByLabel('Filter listings').fill('Nasdaq')
+  await expect(prices).toHaveCount(1)
+  await expect(prices.first()).toContainText('QQQ')
+  await button('Save QQQ to watchlist').click()
+  await expect(button('Remove QQQ from watchlist')).toBeVisible()
+  await button('Buy QQQ').click()
+  await expect(page.getByRole('dialog', { name: 'Trade QQQ' })).toBeVisible()
+  await page.locator('#qty').fill('2')
+  await button('Review order').click()
+  await expect(page.getByRole('dialog', { name: 'Review paper trade' })).toContainText('Buy 2 QQQ')
+  const read = async () => (await page.request.get('/api/portfolio?feed=practice')).json()
+  expect((await read()).trades).toHaveLength(0)
+  await button('Confirm paper buy').click()
+  await expect(page.locator('dialog')).toHaveCount(0)
+  await expect(page.locator('#toast')).toContainText('Bought 2 QQQ')
+  await expect(page).toHaveURL(/#analyze$/)
+  expect((await read()).positions[0]).toMatchObject({ symbol: 'QQQ', shares: 2 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
+  await prices.first().locator('.return').first().click()
+  await expect(page.locator('.ticket h2')).toHaveText('Trade QQQ')
+  await expect(page.locator('.buy-marker')).toHaveCount(1)
+  await button('Analyze').click()
+  await expect(page.getByLabel('Filter listings')).toHaveValue('Nasdaq')
+  await expect(prices).toHaveCount(1)
+})
+test('Analyze retains day results during a history outage, retries and rejects oversized batches', async ({
+  page,
+}) => {
+  const bad = '/api/performance?feed=practice&asOf=' + Date.now() + '&symbols='
+  for (const symbols of ['BAD%26SYMBOL', Array(21).fill('SPY').join(',')]) {
+    expect((await page.request.get(bad + symbols)).status()).toBe(400)
+  }
+  await page.route(
+    '**/api/performance?*',
+    (r) => r.fulfill({ status: 503, json: { error: 'History unavailable.' } }),
+    { times: 1 },
+  )
+  await page.goto('/#analyze')
+  await expect(page.getByRole('alert')).toContainText('history is unavailable')
+  const first = page.locator('.performance tbody tr').first()
+  await expect(first.locator('.return b')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(first.locator('.return b')).toHaveCount(3)
+  await page.getByRole('button', { name: 'Buy SPY' }).click()
+  await page.getByRole('button', { name: 'Sign in to trade' }).click()
+  await expect(page.getByRole('dialog', { name: 'Sign in' })).toBeVisible()
+})
+
+test('profile consent, Chinese and bond trading', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 820 })
+  await register(page, randomUUID() + '@example.com')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const name = 'Tester' + randomUUID().slice(0, 6)
+  const publicRows = async () => (await page.request.get('/api/rankings')).json()
+  await button('Analyze').click()
+  await button('Bonds').click()
+  const trend = page.locator('.performance .spark polyline').first()
+  await expect(trend).toBeVisible()
+  const annual = await trend.getAttribute('points')
+  await button('30D trend').click()
+  await expect(trend).not.toHaveAttribute('points', annual!)
+  await button('1Y trend').click()
+  await expect(trend).toHaveAttribute('points', annual!)
+  await button('Buy BND').click()
+  await button('Review order').click()
+  await button('Confirm paper buy').click()
+  await expect(page.locator('dialog')).toHaveCount(0)
+  await page.locator('.performance').getByRole('button', { name: 'Sell BND' }).click()
+  await expect(page.locator('.segment .active')).toHaveText('Sell')
+  await button('Review order').click()
+  await button('Confirm paper sell').click()
+  await expect(page.locator('dialog')).toHaveCount(0)
+  await button('My account').click()
+  await expect(page.getByRole('checkbox')).not.toBeChecked()
+  await page.getByLabel('Display name', { exact: true }).fill(name)
+  await page.locator('.profile-form select').selectOption('zh-CN')
+  await page.getByRole('checkbox').check()
+  await expect(page.getByRole('checkbox', { name: 'Share Market trade history' })).not.toBeChecked()
+  await page.getByRole('checkbox', { name: 'Share Market trade history' }).check()
+  await page.getByRole('checkbox', { name: 'Share realized gains and losses' }).check()
+  await button('Save profile').click()
+  await button('排行榜').click()
+  await page.reload()
+  await page.getByText(name, { exact: true }).click()
+  await expect(page.locator('.rank-entry[open]')).toContainText('暂无持仓')
+  const row = page.locator('.rankings article').filter({ hasText: name })
+  await row.getByRole('button', { name: '查看交易记录' }).click()
+  await expect(row).toContainText('暂无行情账户交易')
+  await row.getByRole('button', { name: '收起交易记录' }).click()
+  await expect(row).not.toContainText('暂无行情账户交易')
+  expect((await publicRows()).find((r: any) => r.name === name)).toEqual({
+    name,
+    rank: 1,
+    historyKey: expect.any(String),
+    netWorth: 10000000,
+    symbols: [],
+    rules: [],
+  })
+  await button('我的账户').click()
+  await page.getByRole('checkbox', { name: '加入公开排行榜' }).uncheck()
+  await button('保存设置').click()
+  await expect(page.locator('dialog')).toHaveCount(0)
+  expect(JSON.stringify(await publicRows())).not.toContain(name)
+})
+
+test('Analyze uses all available closes for short listings and preserves missing data', async ({ page }) => {
+  await page.route('**/api/active?*', (r) =>
+    r.fulfill({
+      json: ['NEW', 'OLD', 'NONE'].map((symbol) => ({
+        symbol,
+        name: symbol,
+        type: 'Stock',
+        time: Date.now(),
+        price: 12000,
+        previous: 11500,
+        volume: 10000,
+      })),
+    }),
+  )
+  await page.route('**/api/performance?*', (r) =>
+    r.fulfill({
+      json: [
+        { symbol: 'NEW', year: null, week: null, annual: [10000, 11000, 11500], month: [11500] },
+        { symbol: 'OLD', year: 15000, week: 11500, annual: [14000, 13000], month: [13000] },
+        { symbol: 'NONE', year: null, week: null, annual: [], month: [] },
+      ],
+    }),
+  )
+  await page.goto('/#analyze')
+  const row = page.locator('.performance tbody tr').filter({ hasText: 'NEW' })
+  await expect(row.locator('.partial-year')).toContainText('+20.00%')
+  await expect(row.locator('.all-trend')).toBeVisible()
+  await expect(row.locator('polyline')).toHaveAttribute('points', /^\S+ \S+ \S+ \S+$/)
+  await expect(
+    page.locator('.performance tbody tr').filter({ hasText: 'NONE' }).locator('td:nth-child(5)'),
+  ).toContainText('—')
+  await page.getByRole('button', { name: 'Year', exact: true }).click()
+  await expect(page.locator('.performance tbody tr').first()).toContainText('NEW')
+  await page.setViewportSize({ width: 360, height: 810 })
+  await expect(row.locator('.partial-year small')).toHaveText('All')
+  await page.getByRole('button', { name: '30D trend' }).click()
+  await expect(row.locator('.all-trend')).toHaveCount(0)
+  await expect(row.locator('polyline')).toHaveAttribute('points', /^\S+ \S+$/)
+})
+test('Market scrolling fetches beyond 180, retries, deduplicates and stops on both pages', async ({
+  page,
+}) => {
+  test.setTimeout(90000)
+  const stock = (i: number) => ({
+    symbol: 'T' + i,
+    name: 'Company ' + i,
+    price: 12000,
+    previous: 10000,
+    type: 'Stock',
+    time: Date.now(),
+    volume: 20000 - i,
+  })
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.addInitScript(() => localStorage.setItem('apex-trading-feed', 'market'))
+  await page.route('**/api/active?*', (r) =>
+    r.fulfill({ json: Array.from({ length: 180 }, (_, i) => stock(i)) }),
+  )
+  await page.route('**/api/performance?*', (r) => r.fulfill({ json: [] }))
+  await page.route('**/api/quote?*', (r) => r.fulfill({ status: 503, json: { error: 'Unavailable' } }))
+  let calls = 0
+  await page.route('**/api/discover?*', (r) => {
+    calls++
+    if (calls === 1) return r.fulfill({ status: 503, json: { error: 'Unavailable' } })
+    return r.fulfill({
+      json: { stocks: [stock(179), stock(180), stock(181)], more: false, moreStocks: false },
+    })
+  })
+  for (const analyze of [false, true]) {
+    await page.goto(analyze ? '/#analyze' : '/')
+    if (analyze) await page.reload()
+    const rows = page.locator(analyze ? '.performance tbody tr' : '#list .identity b')
+    await expect(rows).toHaveCount(20)
+    for (let n = 40; n <= 180; n += 20) {
+      if (analyze) await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+      else await page.locator('#list .rows').evaluate((e) => (e.scrollTop = e.scrollHeight))
+      await expect(rows).toHaveCount(n)
+    }
+    if (analyze) await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+    else {
+      await page.locator('#list .rows').evaluate((e) => (e.scrollTop = e.scrollHeight))
+      await page.getByRole('button', { name: 'Retry loading listings' }).click()
+    }
+    await expect(rows).toHaveCount(182)
+    await expect(rows.last()).toContainText('T181')
+    await expect(page.getByText('All 182 listings shown')).toBeVisible()
+  }
+  expect(calls).toBe(3)
+})
+
+test('separate CAD account opens once and reviews a fee on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.route('**/api/cad/quote?*', (route) =>
+    route.fulfill({
+      json: {
+        symbol: 'RY.TO',
+        price: 10000,
+        name: 'Royal Bank',
+        eligible: true,
+        time: Date.now(),
+        currency: 'CAD',
+        exchange: 'TOR',
+      },
+    }),
+  )
+  await register(page, randomUUID() + '@example.org')
+  await page.getByRole('button', { name: 'My account' }).click()
+  await page.getByRole('button', { name: /RBC GoSmart/ }).click()
+  await expect(page.getByText('C$100,000.00').first()).toBeVisible()
+  await page.getByText('Open paper account').click()
+  await page.getByLabel('Total broker fees (CAD)').fill('3.50')
+  await expect(page.getByText('C$99,896.50')).toBeVisible()
+  await page.getByText('Review order').click()
+  await expect(page.locator('dialog')).toContainText('C$3.50')
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await expect(page.getByLabel('Total broker fees (CAD)')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+})

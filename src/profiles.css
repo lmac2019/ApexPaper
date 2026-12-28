@@ -1,0 +1,250 @@
+.profile-form {
+  margin-top: 18px;
+  font-size: 13px;
+}
+.profile-form label {
+  font-weight: 600;
+}
+.profile-form select {
+  width: 100%;
+  font: inherit;
+  font-weight: 450;
+  color: inherit;
+  background: transparent;
+  padding: 11px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+.profile-form .publish {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.publish input {
+  margin: 0;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--blue);
+}
+#visibility {
+  margin: 7px 0 0 26px;
+}
+.advanced {
+  margin-top: 18px;
+  border-block: 1px solid var(--edge);
+  padding: 14px 0;
+}
+.advanced summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.advanced button {
+  padding: 11px 0 5px;
+}
+.sign-out {
+  color: var(--red);
+  padding: 7px 0;
+}
+.rankings {
+  max-width: 940px;
+  margin: auto;
+}
+.rankings > small {
+  margin: 14px 0;
+  text-align: center;
+}
+.rankings .intro svg,
+.rank-empty svg {
+  color: var(--blue);
+}
+.rank-heading {
+  padding: 24px;
+}
+.rank-heading small {
+  margin-top: 6px;
+}
+.rank-heading button {
+  flex: none;
+}
+.rank-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 55px 20px;
+  border-top: 1px solid var(--edge);
+}
+.rank-empty h2 {
+  color: var(--ink);
+}
+.rank-entry {
+  border-top: 1px solid var(--edge);
+}
+.rank-entry summary {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 600;
+  padding: 15px 24px;
+}
+.rank-entry summary::-webkit-details-marker {
+  display: none;
+}
+.rank-entry summary bdi {
+  overflow-wrap: anywhere;
+}
+.rank-entry summary svg {
+  margin-left: auto;
+  color: var(--muted);
+}
+.rank-entry[open] summary svg {
+  transform: rotate(180deg);
+}
+.rank-entry[open] summary,
+.rank-entry summary:hover {
+  color: var(--blue);
+}
+.place {
+  min-width: 36px;
+  text-align: center;
+  border-radius: 10px;
+  padding: 8px;
+  font-size: 14px;
+  background: var(--light);
+  color: var(--blue);
+}
+.rank-info {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: 1fr 1.2fr;
+  margin: 0 24px 24px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  padding: 18px;
+}
+.rank-info h3 {
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+.rank-symbols,
+.public-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.rank-symbols span {
+  font-weight: 600;
+  gap: 5px;
+}
+.rank-symbols .mark {
+  width: 24px;
+  height: 24px;
+  font-size: 10px;
+}
+.public-rule span {
+  margin-left: auto;
+  color: var(--muted);
+}
+.public-rule + .public-rule {
+  border-top: 1px solid var(--edge);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+@media (max-width: 650px) {
+  .rank-info {
+    grid-template-columns: minmax(0, 1fr);
+    margin: 0 12px 12px;
+    padding: 14px;
+  }
+  .rank-entry summary,
+  .rank-heading {
+    padding: 15px;
+  }
+  .rank-heading h2 {
+    font-size: 16px;
+  }
+}
+.rank-entry .net-worth {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.net-worth small {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  margin-bottom: 3px;
+}
+.rank-entry summary svg {
+  margin-left: 0;
+  flex-shrink: 0;
+}
+@media (max-width: 440px) {
+  .rank-entry summary {
+    gap: 8px;
+    font-size: 14px;
+  }
+}
+#share-details {
+  margin: 7px 0 0 26px;
+}
+.shared-history {
+  padding: 0 24px 12px;
+}
+.shared-history > button {
+  font-size: 13px;
+  min-height: 36px;
+}
+.shared-history > button[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.shared-history > small {
+  display: block;
+  font-size: 12px;
+}
+.shared-fill {
+  display: grid;
+  grid-template-columns: 54px 1fr auto minmax(165px, 1fr);
+  gap: 6px;
+  align-items: center;
+  padding: 10px 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  border-top: 1px solid var(--edge);
+}
+.shared-fill time {
+  color: var(--muted);
+  text-align: right;
+  font-size: 12px;
+}
+@media (max-width: 560px) {
+  .shared-history {
+    padding: 0 14px 12px;
+  }
+  .shared-fill {
+    grid-template-columns: 44px 1fr auto;
+  }
+  .shared-fill time {
+    grid-column: 1/-1;
+    text-align: left;
+  }
+}
+#result-details {
+  margin: 7px 0 0 26px;
+}
+.sell-result {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.sell-result b {
+  overflow-wrap: anywhere;
+}

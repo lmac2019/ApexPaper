@@ -1,0 +1,135 @@
+.order-fields {
+  display: grid;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.order-mode,
+.order-condition,
+.order-condition label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 7px;
+}
+.order-fields select,
+.order-condition label {
+  border-radius: 8px;
+  border: 1px solid var(--edge);
+  background: transparent;
+  padding: 8px;
+  min-width: 0;
+  font: inherit;
+  color: var(--ink);
+}
+.order-fields select {
+  cursor: pointer;
+}
+.order-mode select {
+  max-width: 70%;
+}
+.order-condition select {
+  flex: 1;
+}
+.order-condition label {
+  width: 44%;
+}
+.order-condition input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+}
+.order-fields .trigger-preview {
+  color: var(--blue);
+  font-weight: 600;
+}
+.order-book {
+  margin-top: 18px;
+  padding: 18px 22px;
+}
+.order-book > small {
+  margin-top: 8px;
+}
+.order-book h2 span {
+  color: var(--blue);
+  background: var(--light);
+  border-radius: 12px;
+  padding: 4px 9px;
+  font-size: 12px;
+}
+.order-row {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(84px, 0.8fr) minmax(160px, 2fr) minmax(155px, 1.5fr) 106px;
+  gap: 10px;
+  align-items: center;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--edge);
+  font-size: 13px;
+}
+.order-row button:first-child {
+  justify-content: flex-start;
+  font-weight: 650;
+}
+.order-row small {
+  font-size: 12px;
+  margin-top: 3px;
+}
+.cancel-order {
+  font-size: 12px;
+  padding: 9px;
+  border-radius: 8px;
+  border: 1px solid var(--edge);
+  color: var(--red);
+}
+.cancel-order:hover {
+  background: var(--entry-bg);
+  color: var(--red);
+}
+@media (max-width: 800px) {
+  .order-book {
+    padding: 16px;
+  }
+  .order-book h2 {
+    font-size: 15px;
+    gap: 5px;
+  }
+  .order-row {
+    grid-template-columns: 1fr 1fr;
+    font-size: 12px;
+  }
+  .order-row > :nth-child(even) {
+    text-align: right;
+  }
+  .order-row small {
+    font-size: 11px;
+  }
+  .order-row .cancel-order {
+    grid-column: 1/-1;
+  }
+  .order-row .mark {
+    height: 28px;
+    width: 28px;
+  }
+}
+@media (min-width: 961px) and (max-width: 1150px) {
+  .order-mode {
+    font-size: 12px;
+  }
+  .order-mode select {
+    padding: 6px;
+  }
+}
+.next-open {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  margin: 10px 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.next-open time {
+  color: var(--ink);
+  font-weight: 600;
+}

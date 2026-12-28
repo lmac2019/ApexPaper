@@ -1,0 +1,81 @@
+.cad {
+  max-width: 960px;
+  margin: 32px auto;
+  overflow-wrap: anywhere;
+}
+.cad .card {
+  padding: 22px;
+  margin: 16px 0;
+}
+.cad h2 {
+  font-size: 20px;
+  margin: 6px 0;
+}
+.cad p,
+.cad small {
+  color: var(--muted);
+  line-height: 1.55;
+}
+.cad label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  margin: 12px 0;
+}
+.cad input {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--edge);
+  background: transparent;
+  color: inherit;
+  padding: 12px;
+  border-radius: 8px;
+  margin-top: 6px;
+  font-size: 16px;
+}
+.cadStats,
+.cadPicks,
+.cad form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.cadStats {
+  justify-content: space-between;
+}
+.cad form label {
+  flex: 1;
+  min-width: 135px;
+}
+.cadPicks {
+  margin: 14px 0;
+  gap: 6px;
+}
+.cadPicks button {
+  padding: 9px;
+  border-radius: 8px;
+  border: 1px solid var(--edge);
+  font-size: 13px;
+  flex: 1;
+}
+.cadPicks button[aria-pressed='true'] {
+  color: white;
+  background: var(--blue);
+}
+.cad .primary {
+  margin-top: 16px;
+}
+.cadFill {
+  border-top: 1px solid var(--edge);
+  padding: 14px 0;
+  font-size: 14px;
+}
+@media (min-width: 760px) {
+  .cadCols {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+    align-items: start;
+  }
+}
