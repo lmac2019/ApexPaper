@@ -1,3 +1,4 @@
+import { series, seriesInput } from './series'
 import { canadianSources, discoverCanada } from './canada'
 import { canadianSymbol, latestListings } from './market'
 import { cadRoutes } from './cad'
@@ -79,6 +80,10 @@ app.get('/discover', (c) => {
   const page = z.coerce.number().int().min(0).max(99).parse(c.req.query('page'))
   const session = z.coerce.number().int().positive().parse(c.req.query('session'))
   return marketResult(() => discover(page, session))
+})
+app.get('/series', (c) => {
+  const input = seriesInput.parse(c.req.query())
+  return marketResult(() => series(input))
 })
 app.get('/active', (c) => marketResult(() => mostActive(c.get('feed'))))
 app.get('/performance', (c) => {

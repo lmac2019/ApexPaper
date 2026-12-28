@@ -1,3 +1,6 @@
+import { TotalChart } from './TotalChart'
+import { usdDayChange } from './equity'
+import { refreshDelay } from './marketCalendar'
 import { Cad, type CadPage } from './Cad'
 import { useText, LanguageContext } from './i18n'
 import { useEffect, useState } from 'react'
@@ -106,6 +109,7 @@ function Dashboard({ profile }: { profile: Profile }) {
   })
   const [symbol, change] = useState(() => recall(feed + '-symbol') || 'NVDA')
   const [replaySymbol, setReplaySymbol] = useState(symbol)
+  const [showTotal, setTotal] = useState(false)
   const [period, setPeriod] = useState<Period>('1D')
   // Each range has its own query. Keep selections even while a new chart loads.
   const [selected, setSelected] = useState<string[]>([])
@@ -150,14 +154,14 @@ function Dashboard({ profile }: { profile: Profile }) {
     queryFn: () => api<RankedStock[]>('active?' + key),
     enabled: active || analyzing,
     staleTime: 60000,
-    refetchInterval: active ? 60000 : false,
+    refetchInterval: () => refreshDelay(feed, auto && active),
     refetchOnWindowFocus: active,
   })
   const listings = useListings(ranking.data ?? [], feed === 'market')
   const stock = useQuery({
     ...quoteOptions(feed, symbol, period),
-    enabled: active,
-    refetchInterval: (query) => (auto && query.state.data?.marketState !== 'closed' ? 15000 : false),
+    enabled: active && !showTotal,
+    refetchInterval: () => refreshDelay(feed, auto),
   })
   const monitored =
     page === 'CAD' || page === 'Replay' || page === 'Rankings'
@@ -166,11 +170,17 @@ function Dashboard({ profile }: { profile: Profile }) {
           ...new Set([
             ...data.positions.map((p) => p.symbol),
             ...data.favorites,
+            ...data.trades
+              .filter((t) => t.side === 'Sell' && Date.now() - t.quoteTime < 7 * 86400000)
+              .map((t) => t.symbol),
             ...(active ? data.trades.slice(0, 3).map((t) => t.symbol) : []),
           ]),
         ]
   const prices = useQueries({
-    queries: monitored.map((s) => ({ ...quoteOptions(feed, s), refetchInterval: 60000 })),
+    queries: monitored.map((s) => ({
+      ...quoteOptions(feed, s),
+      refetchInterval: () => refreshDelay(feed, auto),
+    })),
   })
   const marks = new Map<string, Summary>()
   function add(s: NonNullable<typeof stock.data>) {
@@ -184,6 +194,10 @@ function Dashboard({ profile }: { profile: Profile }) {
   const value =
     data.cash + data.positions.reduce((sum, p) => sum + p.shares * (marks.get(p.symbol)?.price ?? 0), 0)
 
+  const quotes = new Map(
+    prices.flatMap((r) => (r.data && !r.isError ? [[r.data.symbol, r.data] as const] : [])),
+  )
+  const daily = complete ? usdDayChange(data, quotes, value, feed === 'practice') : null
   const favorite = useMutation({
     mutationFn: (symbol: string) => api('favorite', { symbol, save: !data.favorites.includes(symbol) }),
     onSuccess: async (_, s) => {
@@ -222,12 +236,14 @@ function Dashboard({ profile }: { profile: Profile }) {
     window.scrollTo({ top: 0 })
   }
   function select(s: string) {
+    setTotal(false)
     change(s)
     remember(feed + '-symbol', s)
     setPeriod('1D')
     go('Markets')
   }
   function switchFeed() {
+    setTotal(false)
     const next = feed === 'market' ? 'practice' : 'market'
     setFeed(next)
     setBrowse(undefined)
@@ -376,6 +392,11 @@ function Dashboard({ profile }: { profile: Profile }) {
                 <Metric label={tr('Total return')}>
                   {complete ? <Change value={value - initialCash} base={initialCash} /> : '—'}
                 </Metric>
+                {user && (
+                  <Metric label={tr('Day change')}>
+                    {daily === null ? '—' : <Change value={daily} base={value - daily} />}
+                  </Metric>
+                )}
                 <Metric label={tr('Buying power')}>{user && !portfolio.data ? '—' : usd(data.cash)}</Metric>
               </div>
             </div>
@@ -410,6 +431,15 @@ function Dashboard({ profile }: { profile: Profile }) {
             ) : active ? (
               <div className="layout">
                 <List
+                  account={feed}
+                  owner={user?.id}
+                  auto={auto}
+                  total={complete ? value : null}
+                  onTotal={() => {
+                    setTotal(true)
+                    setPeriod('1D')
+                    window.scrollTo({ top: 0 })
+                  }}
                   key={feed}
                   analyze={() => go('Analyze')}
                   {...listings}
@@ -421,12 +451,31 @@ function Dashboard({ profile }: { profile: Profile }) {
                         : ''
                   }
                   prices={marks}
-                  symbol={symbol}
+                  symbol={showTotal ? 'Total' : symbol}
                   select={select}
                   favorites={data.favorites}
                   save={save}
                 />
-                {stock.data ? (
+                {showTotal ? (
+                  <TotalChart
+                    account={feed}
+                    ledger={data}
+                    value={complete ? value : null}
+                    daily={daily}
+                    period={period}
+                    setPeriod={setPeriod}
+                    selected={selected}
+                    toggleComparison={(s) =>
+                      setSelected((prev) => (prev.includes(s) ? prev.filter((v) => v !== s) : [...prev, s]))
+                    }
+                    auto={auto}
+                    toggle={toggleAuto}
+                    refresh={() => {
+                      void portfolio.refetch()
+                      prices.forEach((r) => void r.refetch())
+                    }}
+                  />
+                ) : stock.data ? (
                   <Chart
                     key={'chart-' + feed + symbol}
                     feed={feed}
@@ -475,18 +524,20 @@ function Dashboard({ profile }: { profile: Profile }) {
                     )}
                   </section>
                 )}
-                <Trade
-                  key={'ticket-' + feed + symbol}
-                  feed={feed}
-                  quote={stock.data}
-                  stale={stock.isError || portfolio.isError || (!!user && !portfolio.data)}
-                  cash={data.cash}
-                  owned={holding?.shares ?? 0}
-                  averageCost={holding?.shares ? Math.round(holding.basis / holding.shares) : 0}
-                  authenticated={!!user}
-                  login={() => open(true)}
-                  notify={notify}
-                />
+                {!showTotal && (
+                  <Trade
+                    key={'ticket-' + feed + symbol}
+                    feed={feed}
+                    quote={stock.data}
+                    stale={stock.isError || portfolio.isError || (!!user && !portfolio.data)}
+                    cash={data.cash}
+                    owned={holding?.shares ?? 0}
+                    averageCost={holding?.shares ? Math.round(holding.basis / holding.shares) : 0}
+                    authenticated={!!user}
+                    login={() => open(true)}
+                    notify={notify}
+                  />
+                )}
               </div>
             ) : null}
             {!analyzing && user && feed === 'market' && (
@@ -495,6 +546,18 @@ function Dashboard({ profile }: { profile: Profile }) {
                 select={select}
                 history={page === 'History'}
                 notify={notify}
+              />
+            )}
+            {active && user && (
+              <Records
+                home
+                feed={feed}
+                notify={notify}
+                accountStale={portfolio.isError || !portfolio.data}
+                portfolio={data}
+                page="Portfolio"
+                select={select}
+                prices={marks}
               />
             )}
             {analyzing ? null : user ? (

@@ -27,7 +27,7 @@ async function trade(page: Page, side: string, shares: string) {
   await page.getByText('Review order').click()
   await page.getByText('Confirm paper ' + side.toLowerCase()).click()
   await expect(page.locator('dialog')).toHaveCount(0)
-  await expect(page.locator('tbody tr').first().locator('.tag')).toHaveText(side)
+  await expect(page.locator('.recent tbody tr').first().locator('.tag')).toHaveText(side)
 }
 test('personal account, watchlist, buy and sell, chart, sign back in', async ({ page }) => {
   const email = randomUUID() + '@example.com'
@@ -61,15 +61,18 @@ test('personal account, watchlist, buy and sell, chart, sign back in', async ({ 
     await expect(page.locator('.chart .tip')).toHaveCount(0)
     await page.mouse.move(0, 0)
     await expect(page.locator('.trade-tip')).toHaveCount(0)
-    await page
-      .locator('.recent tbody tr')
-      .first()
-      .getByRole('button', { name: side + ' AAPL' })
-      .click()
-    await expect(page.locator('dialog .segment .active')).toHaveText(side)
-    await page.keyboard.press('Escape')
-    await expect(page.getByRole('dialog')).toHaveCount(0)
   }
+  await expect(page.locator('.recent .holding-actions')).toHaveCount(0)
+  await expect(page.locator('.holdings tbody')).toContainText('AAPL')
+  await page.locator('.totalRow').click()
+  await expect(page.locator('.totalChart .buy-marker')).toHaveCount(1)
+  await expect(page.locator('.totalChart .sell-marker')).toHaveCount(1)
+  await expect(page.locator('.ticket')).toHaveCount(0)
+  await page.getByText('S&P 500', { exact: true }).click()
+  await expect(page.locator('.legend')).toContainText('S&P 500')
+  await page.getByText('S&P 500', { exact: true }).click()
+  await page.locator('.recent tbody tr').first().click()
+  await expect(page.locator('.ticket h2')).toHaveText('Trade AAPL')
   await page.locator('.chart').focus()
   await page.keyboard.press('Tab')
   await expect(page.locator('.trade-tip')).toBeVisible()
@@ -96,7 +99,7 @@ test('personal account, watchlist, buy and sell, chart, sign back in', async ({ 
   await expect(page).not.toHaveURL(/#portfolio$/)
   await expect(page.locator('#theme')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.quote .star')).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('tbody tr')).toHaveCount(2)
+  await expect(page.locator('.recent tbody tr')).toHaveCount(2)
   await page.locator('.avatar').click()
   await page.locator('.advanced summary').click()
   await page.getByRole('button', { name: 'History', exact: true }).click()
@@ -185,15 +188,15 @@ test('polling refreshes the selected quote and stops when disabled', async ({ pa
   await page.clock.fastForward(15500)
   await expect.poll(() => requested.length).toBeGreaterThan(0)
   expect(requested[0]).toContain('symbol=NVDA')
-  await page.locator('#list .identity b').first().click()
-  await expect(page.locator('.quote .identity b')).toHaveText('SPY')
+  await page.locator('#list .identity b').filter({ hasText: /^AMD$/ }).click()
+  await expect(page.locator('.quote .identity b')).toHaveText('AMD')
   await expect(page.locator('.poll-state')).toContainText('Last checked')
   await page.reload()
   await expect(page.locator('.toggle')).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('.quote .identity b')).toHaveText('SPY')
+  await expect(page.locator('.quote .identity b')).toHaveText('AMD')
   requested.length = 0
   await page.clock.fastForward(15500)
-  await expect.poll(() => requested.some((url) => url.includes('symbol=SPY'))).toBe(true)
+  await expect.poll(() => requested.some((url) => url.includes('symbol=AMD'))).toBe(true)
   await page.getByRole('button', { name: 'Auto · 15s' }).click()
   const count = requested.length
   await page.clock.fastForward(16000)
@@ -499,9 +502,7 @@ test('Market ticket reviews queued orders and both directions of fixed and relat
   await expect(page.locator('.order-book')).toContainText('Pending orders 4')
 })
 
-test('Most active reveals each symbol once after index fund shortcuts and remains separate from Watchlist', async ({
-  page,
-}) => {
+test('Most active follows volume order and persists watchlist and sort preferences', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 812 })
   const ranking = (await (await page.request.get('/api/active?feed=practice')).json()) as { symbol: string }[]
   await page.goto('/')
@@ -513,16 +514,18 @@ test('Most active reveals each symbol once after index fund shortcuts and remain
     await expect(rows).toHaveCount(count)
   }
   const symbols = await rows.allTextContents()
-  expect(symbols).toEqual([
-    'SPY',
-    'QQQ',
-    ...ranking.map((s) => s.symbol).filter((s) => !['SPY', 'QQQ'].includes(s)),
-  ])
+  expect(symbols).toEqual(ranking.map((s) => s.symbol))
+  await expect(page.locator('#list .spark').first()).toBeVisible()
+  await page.getByLabel('Sort stocks').selectOption('Symbol')
+  await expect(rows.first()).toHaveText([...symbols].sort()[0])
   expect(new Set(symbols).size).toBe(symbols.length)
   await page.getByRole('button', { name: 'Watchlist', exact: true }).click()
   await expect(rows).toHaveCount(0)
+  await page.reload()
+  await expect(page.locator('#list .tabs .active')).toHaveText('Watchlist')
   await page.getByRole('button', { name: 'Most active', exact: true }).click()
-  await expect(rows.first()).toHaveText('SPY')
+  await expect(page.getByLabel('Sort stocks')).toHaveValue('Symbol')
+  await expect(rows.first()).toHaveText([...symbols].sort()[0])
   await page.getByRole('button', { name: 'Open Analyze' }).click()
   await expect(page).toHaveURL(/#analyze$/)
   await expect(page.locator('.performance tbody tr')).toHaveCount(20)
@@ -720,6 +723,7 @@ test('Market scrolling fetches beyond 180, retries, deduplicates and stops on bo
   await page.route('**/api/performance?*', (r) => r.fulfill({ json: [] }))
   await page.route('**/api/quote?*', (r) => r.fulfill({ status: 503, json: { error: 'Unavailable' } }))
   let calls = 0
+  await page.route('**/api/series?*', (r) => r.fulfill({ json: {} }))
   await page.route('**/api/discover?*', (r) => {
     calls++
     if (calls === 1) return r.fulfill({ status: 503, json: { error: 'Unavailable' } })
@@ -751,6 +755,7 @@ test('Market scrolling fetches beyond 180, retries, deduplicates and stops on bo
 
 test('CAD account opens once and reviews Canadian and US fees on mobile', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
+  await page.route('**/api/cad/active', (r) => r.fulfill({ json: [] }))
   await page.route('**/api/cad/quote?*', (route) =>
     route.fulfill({
       json: {
@@ -861,6 +866,13 @@ test('CAD navigation keeps Analyze, order reviews, history and portfolio separat
       })),
     }),
   )
+  const seriesPoints = [
+    { time: time - 60000, price: 10500 },
+    { time, price: 11000 },
+  ]
+  await page.route('**/api/series?*', (r) =>
+    r.fulfill({ json: { 'RY.TO': seriesPoints, 'XIU.TO': seriesPoints, 'ZAG.TO': seriesPoints } }),
+  )
   await page.route('**/api/cad/quote?*', (route) =>
     route.fulfill({
       json: {
@@ -903,7 +915,72 @@ test('CAD navigation keeps Analyze, order reviews, history and portfolio separat
   await page.reload()
   await page.locator('.cadFill').click()
   await expect(page.locator('.buy-marker')).toHaveCount(1)
+  await page.locator('.totalRow').click()
+  await expect(page.locator('.totalChart .price')).toHaveText('C$100,010.00')
+  await expect(page.locator('.totalChart .buy-marker')).toHaveCount(1)
   await button('Practice · USD').click()
   await expect(page.locator('.cad')).toHaveCount(0)
   await expect(page.locator('.summary')).toContainText('$100,000.00')
+})
+
+test('closed-market trends stay mounted and selecting a stock does not refresh every row', async ({
+  page,
+}) => {
+  const time = Date.parse('2026-06-19T19:00Z')
+  await page.clock.install({ time: new Date('2026-06-20T17:00Z') })
+  await page.addInitScript(() => {
+    localStorage.setItem('apex-trading-feed', 'market')
+    localStorage.setItem('apex-polling', 'on')
+  })
+  const stocks = ['NVDA', 'MSFT'].map((symbol) => ({
+    symbol,
+    name: symbol,
+    type: 'Stock',
+    price: 11000,
+    previous: 10000,
+    time,
+    volume: 100,
+  }))
+  const points = [
+    { time: time - 600000, price: 10000 },
+    { time, price: 11000 },
+  ]
+  let series = 0,
+    active = 0,
+    quotes = 0
+  await page.route('**/api/active?*', (r) => {
+    active++
+    return r.fulfill({ json: stocks })
+  })
+  await page.route('**/api/series?*', (r) => {
+    series++
+    return r.fulfill({ json: { NVDA: points, MSFT: points } })
+  })
+  await page.route('**/api/quote?*', (r) => {
+    quotes++
+    const symbol = new URL(r.request().url()).searchParams.get('symbol')
+    return r.fulfill({
+      json: {
+        ...stocks.find((s) => s.symbol === symbol),
+        points,
+        open: 10000,
+        low: 10000,
+        high: 11000,
+        currency: 'USD',
+        exchange: 'NMS',
+        marketState: 'closed',
+        eligible: false,
+        reason: 'Market closed.',
+      },
+    })
+  })
+  await page.goto('/')
+  await expect(page.locator('#list .spark')).toHaveCount(2)
+  const spark = await page.locator('#list .spark').first().elementHandle()
+  await expect(page.locator('.quote .identity b')).toHaveText('NVDA')
+  await page.locator('#list .identity b').last().click()
+  await expect(page.locator('.quote .identity b')).toHaveText('MSFT')
+  await page.clock.fastForward(65000)
+  expect(await spark!.evaluate((el) => el.isConnected)).toBeTruthy()
+  expect({ series, active, quotes }).toEqual({ series: 1, active: 1, quotes: 2 })
 })

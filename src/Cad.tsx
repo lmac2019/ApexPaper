@@ -1,3 +1,6 @@
+import { TotalChart } from './TotalChart'
+import { List } from './List'
+import { refreshDelay } from './marketCalendar'
 import { Analyze, type BrowsePosition } from './Analyze'
 import { useListings } from './discovery'
 import { useEffect, useState } from 'react'
@@ -116,9 +119,11 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
     say('')
   }, [page])
   const markets = page === 'Markets'
+  const [showTotal, setTotal] = useState(false)
   const ranking = useQuery({
     queryKey: ['cadActive'],
-    enabled: page === 'Analyze',
+    enabled: page === 'Analyze' || markets,
+    refetchInterval: () => refreshDelay('cad', auto && markets),
     queryFn: () => api<RankedStock[]>('cad/active'),
     staleTime: 60000,
   })
@@ -127,8 +132,8 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
   const [selected, setSelected] = useState<string[]>([])
   const stock = useQuery({
     ...quoteOptions('cad', symbol, markets ? period : '1D'),
-    enabled: markets || quick,
-    refetchInterval: (q) => (auto && q.state.data?.marketState !== 'closed' ? 15000 : false),
+    enabled: (markets && !showTotal) || quick,
+    refetchInterval: () => refreshDelay(usListing(symbol) ? 'market' : 'cad', auto),
   })
   const save = useMutation({
     mutationFn: (symbol: string) => api('cad/favorite', { symbol, save: !b.favorites.includes(symbol) }),
@@ -146,13 +151,22 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
   const marks = useQueries({
     queries: monitored.map((id) => ({
       ...quoteOptions('cad', id),
-      refetchInterval: (query: { state: { data?: Quote } }) =>
-        auto && query.state.data?.marketState !== 'closed' ? 15000 : (false as const),
+      refetchInterval: () => refreshDelay(usListing(id) ? 'market' : 'cad', auto),
     })),
   })
   const prices = new Map<string, Quote>()
   marks.forEach((m, i) => {
     if (m.data && !m.isError) prices.set(monitored[i], m.data)
+  })
+  const watched = useQueries({
+    queries: (markets ? b.favorites.filter((s) => !monitored.includes(s)) : []).map((id) => ({
+      ...quoteOptions('cad', id),
+      refetchInterval: () => refreshDelay(usListing(id) ? 'market' : 'cad', auto),
+    })),
+  })
+  const listPrices = new Map(prices)
+  watched.forEach((r) => {
+    if (r.data && !r.isError) listPrices.set(r.data.symbol, r.data)
   })
   const values = b.holdings.map((p, i) => (marks[i].isError ? null : marketValue(marks[i].data, p.shares)))
   const total = values.some((v) => v === null)
@@ -186,6 +200,7 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
     },
   })
   function choose(s: string, action?: Side) {
+    setTotal(false)
     if (!action) go('Markets')
     setQuick(!!action)
     setPeriod('1D')
@@ -389,46 +404,94 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
       {page === 'History' && history}
       {markets && (
         <>
-          {b.favorites.length > 0 && (
-            <div className="cadPicks">
-              <strong>{tr('Watchlist')}</strong>
-              {b.favorites.map((s) => (
-                <button key={s} onClick={() => choose(s)}>
-                  {s}
-                </button>
-              ))}
-            </div>
-          )}
-          {q?.points?.length ? (
-            <Chart
-              key={symbol}
-              feed="cad"
-              q={q}
-              pending={[]}
-              trades={b.history
-                .filter((f) => f.symbol === symbol)
-                .map((f) => ({ ...f, side: f.quantity > 0 ? 'Buy' : 'Sell', shares: Math.abs(f.quantity) }))}
-              period={period}
-              setPeriod={setPeriod}
-              selected={selected}
-              toggleComparison={(s) =>
-                setSelected((prev) => (prev.includes(s) ? prev.filter((v) => v !== s) : [...prev, s]))
+          <div className="layout">
+            <List
+              owner={owner}
+              account="cad"
+              auto={auto}
+              total={total}
+              onTotal={() => {
+                setTotal(true)
+                setPeriod('1D')
+                window.scrollTo({ top: 0 })
+              }}
+              {...listings}
+              symbol={showTotal ? 'Total' : symbol}
+              favorites={b.favorites}
+              prices={listPrices}
+              select={(id) => choose(id)}
+              save={(id) => save.mutate(id)}
+              analyze={() => go('Analyze')}
+              status={
+                ranking.isPending
+                  ? tr('Loading stocks…')
+                  : ranking.isError
+                    ? tr('Ranking unavailable. Try searching by symbol.')
+                    : ''
               }
-              polling={auto}
-              toggle={() => {
-                toggleAuto()
-                if (!auto) void stock.refetch()
-              }}
-              checkedAt={stock.dataUpdatedAt}
-              checking={stock.isFetching}
-              refresh={() => stock.refetch()}
-              stale={stock.isError}
-              saved={b.favorites.includes(symbol)}
-              onSave={(s) => {
-                if (!save.isPending) save.mutate(s)
-              }}
             />
-          ) : null}
+            {showTotal ? (
+              <TotalChart
+                account="cad"
+                ledger={{
+                  trades: b.history.map((f) => ({
+                    ...f,
+                    side: f.quantity > 0 ? 'Buy' : 'Sell',
+                    shares: Math.abs(f.quantity),
+                  })),
+                }}
+                value={total}
+                daily={daily}
+                period={period}
+                setPeriod={setPeriod}
+                selected={selected}
+                toggleComparison={(s) =>
+                  setSelected((prev) => (prev.includes(s) ? prev.filter((v) => v !== s) : [...prev, s]))
+                }
+                auto={auto}
+                toggle={toggleAuto}
+                refresh={() => {
+                  marks.forEach((r) => void r.refetch())
+                  void client.invalidateQueries({ queryKey: ['cad', owner] })
+                }}
+              />
+            ) : q?.points?.length ? (
+              <Chart
+                key={symbol}
+                feed="cad"
+                q={q}
+                pending={[]}
+                trades={b.history
+                  .filter((f) => f.symbol === symbol)
+                  .map((f) => ({
+                    ...f,
+                    side: f.quantity > 0 ? 'Buy' : 'Sell',
+                    shares: Math.abs(f.quantity),
+                  }))}
+                period={period}
+                setPeriod={setPeriod}
+                selected={selected}
+                toggleComparison={(s) =>
+                  setSelected((prev) => (prev.includes(s) ? prev.filter((v) => v !== s) : [...prev, s]))
+                }
+                polling={auto}
+                toggle={() => {
+                  toggleAuto()
+                  if (!auto) void stock.refetch()
+                }}
+                checkedAt={stock.dataUpdatedAt}
+                checking={stock.isFetching}
+                refresh={() => stock.refetch()}
+                stale={stock.isError}
+                saved={b.favorites.includes(symbol)}
+                onSave={(s) => {
+                  if (!save.isPending) save.mutate(s)
+                }}
+              />
+            ) : (
+              <div className="card quote empty">{stock.error?.message ?? tr('Loading chart…')}</div>
+            )}
+          </div>
           <div className="cadCols">
             <div className="card">
               <form
@@ -475,7 +538,7 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
                   ))}
                 </div>
               )}
-              {ticket}
+              {!showTotal && ticket}
             </div>
             <div>
               {holdings}

@@ -4,9 +4,9 @@
 
 ## Resume here
 
-**2026-12-28 UTC · M33 reconstruction, second milestone on `rebuild/m33`.** Rebuilt full CAD history and cost basis from cash movements, realized and daily returns, account navigation, Analyze, Canadian discovery, portfolio and order reviews. See cad.ts, worker/canada.ts, src/Cad.tsx and [GoSmart](docs/GOSMART.md). Local unit tests and two targeted mobile/navigation browser tests passed with fixture data. Build and Worker dry run passed. No deployment. Live Canadian listing completeness and quote freshness still need a market-session check.
+**2026-12-28 UTC · M33 reconstruction, third milestone on `rebuild/m33`.** Added pinned Total for USD and CAD in src/TotalChart.tsx and src/equity.ts. Restored homepage holdings, chart links from recent trades, day changes, persistent sorted lists, batched day trends and calendar-based polling. Five focused unit tests, targeted Playwright flows and the Worker dry run passed locally. No deployment. Account navigation, Canadian discovery, settlement and FX were restored in earlier commits through 9199920.
 
-**Next:** Restore the pinned Total chart with portfolio history and trade markers, homepage lists and sorting, and check account-wide polling. Keep automated deployment off until verified. Previous milestone ed17a4e restored FX settlement, watchlists and Canadian chart comparisons. Read-only checks matched all ten migration names and 36 schema objects. The compiled reference remains on recovery/m33.
+**Next:** Compare the rebuilt UI and live M33 on mobile and desktop. Verify Canadian listing coverage, intraday history and delayed prices during market hours. Keep automatic deployment off until verified. Ten migration names and 36 schema objects matched in earlier read-only checks. See recovery/m33 for the compiled reference. Closed-market GoSmart order handling is separate follow-up work.
 
 **2026-12-28 UTC · CI and recovery.** GitHub Actions is active on main and PRs. Local actionlint, 25 unit/integration tests, build, Worker dry run and 21 Chromium tests passed. See [activation steps](docs/DEPLOY.md). The GitHub integration cannot manage Actions secrets or variables (403). Leave automatic deployment off pending recovery. No production changes.
 

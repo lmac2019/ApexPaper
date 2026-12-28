@@ -1,3 +1,4 @@
+import { refreshDelay } from './marketCalendar'
 import { FundPanel } from './Funds'
 import { bonds } from '../income'
 import { chartScale } from './chartScale'
@@ -159,7 +160,7 @@ export function Plot({
   for (const fill of markers) {
     const bucket =
       period === '1D' ? Math.floor(fill.quoteTime / 60000) : new Date(fill.quoteTime).toDateString()
-    const key = fill.side + bucket
+    const key = fill.symbol + ':' + fill.side + bucket
     const group = groups.get(key) ?? []
     group.push(fill)
     groups.set(key, group)
@@ -174,7 +175,10 @@ export function Plot({
     const shares = group.reduce((sum, f) => sum + f.shares, 0)
     const price = group.reduce((sum, f) => sum + f.shares * f.price, 0) / shares
     const date = historical ? replayDate(t.quoteTime) : new Date(t.quoteTime).toLocaleString()
-    const label = tr(t.side) + (group.length > 1 ? ' (' + group.length + ')' : '')
+    const label =
+      tr(t.side) +
+      (lines[0].label === 'Total' ? ' ' + t.symbol : '') +
+      (group.length > 1 ? ' (' + group.length + ')' : '')
     const detail = shares + ' × ' + usd(price) + (group.length > 1 ? ' ' + tr('avg.') : '')
     return {
       id: t.requestId,
@@ -482,6 +486,7 @@ export function Plot({
 }
 
 type ChartProps = {
+  total?: boolean
   feed: Feed | 'cad'
   q: Quote
   trades: Fill[]
@@ -500,6 +505,7 @@ type ChartProps = {
   onSave: (symbol: string) => void
 }
 export function Chart({
+  total = false,
   feed,
   q,
   trades,
@@ -536,7 +542,7 @@ export function Chart({
   const comparisons = useQueries({
     queries: others.map((b) => ({
       ...quoteOptions(feed, b.symbol, period),
-      refetchInterval: polling && q.marketState !== 'closed' ? 15000 : (false as const),
+      refetchInterval: () => refreshDelay(feed, polling),
     })),
   })
   const lines: Line[] = [{ label: q.symbol, color: 'var(--blue)', points: q.points }]
@@ -560,14 +566,14 @@ export function Chart({
   if (lines.length === 1 && diff !== 0) lines[0].color = diff < 0 ? 'var(--red)' : 'var(--green)'
   const Direction = diff >= 0 ? ArrowUpRight : ArrowDownRight
   return (
-    <section className="card quote">
+    <section className={total ? 'card quote totalChart' : 'card quote'}>
       <div className="spread">
         <div className="row identity">
-          <Mark symbol={q.symbol} />
+          {!total && <Mark symbol={q.symbol} />}
           <div>
             <div className="row">
-              <b>{q.symbol}</b>
-              <Save symbol={q.symbol} saved={saved} onSave={onSave} />
+              <b>{total ? tr('Total') : q.symbol}</b>
+              {!total && <Save symbol={q.symbol} saved={saved} onSave={onSave} />}
             </div>
             <small>
               {q.name} · {tr(q.exchange)}
@@ -595,7 +601,7 @@ export function Chart({
       <div className="row status">
         <small className={stale ? 'down' : ''}>
           {stale
-            ? tr('Update failed')
+            ? tr(total ? 'Incomplete price history' : 'Update failed')
             : feed !== 'practice'
               ? tr('Yahoo Finance · May be delayed')
               : tr('Simulated prices')}{' '}
@@ -713,7 +719,7 @@ export function Chart({
             <Metric label={tr('First')}>{usd(q.open)}</Metric>
             <Metric label={tr('High')}>{usd(q.high)}</Metric>
             <Metric label={tr('Low')}>{usd(q.low)}</Metric>
-            <Metric label={tr('Day volume')}>{q.volume ? compact.format(q.volume) : '—'}</Metric>
+            {!total && <Metric label={tr('Day volume')}>{q.volume ? compact.format(q.volume) : '—'}</Metric>}
           </div>
         </>
       )}

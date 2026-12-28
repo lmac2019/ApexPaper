@@ -7,6 +7,7 @@ import { percent, usd, type Portfolio, type Summary } from '../shared'
 import { Mark, Change } from './ui'
 export type Page = 'Markets' | 'Portfolio' | 'History'
 export function Records({
+  home = false,
   page,
   portfolio,
   select,
@@ -18,6 +19,7 @@ export function Records({
   feed: Feed
   notify: (message: string) => void
   accountStale: boolean
+  home?: boolean
   page: Page
   portfolio: Portfolio
   select: (s: string) => void
@@ -31,7 +33,7 @@ export function Records({
   const { positions, trades } = portfolio
   const heads = holdings
     ? ['Stock', 'Shares', 'Avg. cost', 'Price', 'Value', 'Open P&L', 'Trade']
-    : ['Stock', 'Side', 'Shares', 'Fill price', 'Total', 'Date & time', ...(recent ? ['Trade'] : [])]
+    : ['Stock', 'Side', 'Shares', 'Fill price', 'Total', 'Date & time']
   function actions(symbol: string) {
     return (
       <div className="holding-actions">
@@ -120,8 +122,8 @@ export function Records({
                     )
                   })
                 : trades.slice(0, recent ? 3 : undefined).map((t) => (
-                    <tr key={t.requestId}>
-                      <td>{label(t.symbol)}</td>
+                    <tr key={t.requestId} onClick={recent ? () => select(t.symbol) : undefined}>
+                      <td onClick={(e) => e.stopPropagation()}>{label(t.symbol)}</td>
                       <td>
                         <span className={'tag ' + (t.side === 'Buy' ? 'gain' : 'loss')}>{tr(t.side)}</span>
                       </td>
@@ -132,14 +134,13 @@ export function Records({
                       </td>
                       <td>{usd(t.shares * t.price)}</td>
                       <td>{new Date(t.created).toLocaleString()}</td>
-                      {recent && <td>{actions(t.symbol)}</td>}
                     </tr>
                   ))}
             </tbody>
           </table>
         </div>
       )}
-      {holdings && feed === 'market' && <Income portfolio={portfolio} notify={notify} />}
+      {holdings && !home && feed === 'market' && <Income portfolio={portfolio} notify={notify} />}
       {(holdings || recent) && ticket && (
         <QuickTicket
           {...ticket}
