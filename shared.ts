@@ -19,7 +19,7 @@ export const bondFunds = [
 export type Language = 'en' | 'zh-CN'
 export type Side = 'Buy' | 'Sell'
 export const benchmarks = [
-  { symbol: 'XEQT.TO', label: 'XEQT', color: 'var(--xeqt)' },
+  { symbol: 'VT', label: 'VT', color: 'var(--xeqt)' },
   { symbol: '^GSPC', label: 'S&P 500', color: 'var(--sp)' },
   { symbol: '^IXIC', label: 'Nasdaq', color: 'var(--ixic)' },
 ]

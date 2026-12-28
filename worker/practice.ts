@@ -76,11 +76,14 @@ const samples: Sample[] = [
   ['MUB', 'iShares National Municipal Bond ETF', 10620, 3.7],
   ['VCIT', 'Vanguard Intermediate-Term Corporate Bond ETF', 8030, 6],
   ['BNDX', 'Vanguard Total International Bond ETF', 4910, 4.2],
+  ['VT', 'Vanguard Total World Stock ETF', 12500, 2],
   ['XEQT.TO', 'iShares Core Equity ETF Portfolio', 3431, 1],
   ['^GSPC', 'S&P 500', 620902, 0],
   ['^IXIC', 'Nasdaq Composite', 2128183, 0],
 ]
-const tradable = samples.filter(([symbol]) => !benchmarks.some((b) => b.symbol === symbol))
+const tradable = samples.filter(
+  ([symbol]) => symbol !== 'XEQT.TO' && !benchmarks.some((b) => b.symbol === symbol),
+)
 const active = [...tradable].sort((a, b) => b[3] - a[3])
 const etfs = new Set(['SPY', 'QQQ', 'VOO', 'VTI', 'IWM', 'GLD', ...bondFunds])
 const clean = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
@@ -178,7 +181,7 @@ export function practice(symbol: string, period: Period, now: number): Quote {
   if (!sample) throw new Error('Unknown practice symbol')
   const q = series(sample, period, now)
   const prices = q.points.map((p) => p.price)
-  const benchmark = benchmarks.some((b) => b.symbol === symbol)
+  const benchmark = symbol === 'XEQT.TO' || benchmarks.some((b) => b.symbol === symbol)
   return {
     ...q,
     currency: symbol === 'XEQT.TO' ? 'CAD' : 'USD',

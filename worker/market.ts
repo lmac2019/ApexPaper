@@ -306,7 +306,7 @@ const popular = [
   'AVGO',
 ]
 export async function marketBatch(symbols: string[], canadian = false) {
-  const data = await request('/v7/finance/spark?symbols=' + symbols.join(',') + '&range=1d&interval=1d', 60)
+  const data = await request('/v7/finance/spark?symbols=' + symbols.join(',') + '&range=1d&interval=1d', 15)
   const schema = z.object({ spark: z.object({ result: z.array(z.unknown()) }) })
   const record = z.object({
     symbol: canadian ? canadianSymbol : ticker,
@@ -419,37 +419,80 @@ export async function performanceHistory(
   return result
 }
 
-export async function search(feed: Feed, term: string, canadian = false): Promise<Instrument[]> {
+export async function searchCanada(term: string): Promise<Instrument[]> {
+  const upper = term.trim().toUpperCase()
+  const listed = canadianSymbol.safeParse(upper).success
+  const terms = [term]
+  if (!listed && /^[A-Z0-9-]{1,7}$/.test(upper)) terms.push(upper + '.TO')
+  if (!listed && term.length >= 3 && !/CDR/i.test(term)) terms.push(term + ' CDR')
+  const responses = await Promise.allSettled(
+    terms.map((q) =>
+      request(
+        '/v1/finance/search?region=CA&lang=en-CA&newsCount=0&quotesCount=40&q=' + encodeURIComponent(q),
+        300,
+      ),
+    ),
+  )
+  const hits = new Map<string, Instrument>()
+  const schema = nameFields.extend({
+    symbol: canadianSymbol,
+    exchange: canadianExchanges,
+    quoteType: z.enum(['EQUITY', 'ETF']),
+  })
+  for (const response of responses) {
+    if (response.status !== 'fulfilled') continue
+    const dataset = z.object({ quotes: z.array(z.unknown()) }).safeParse(response.value)
+    for (const value of dataset.data?.quotes ?? []) {
+      const q = schema.safeParse(value)
+      if (q.success && matchesCanada(q.data.symbol, q.data.exchange))
+        hits.set(q.data.symbol, { symbol: q.data.symbol, name: display(q.data) })
+    }
+  }
+  const target = listed ? upper : upper + '.TO'
+  if (!hits.has(target) && (listed || upper.length <= 6) && canadianSymbol.safeParse(target).success) {
+    const [stock] = await marketBatch([target], true).catch(() => [])
+    if (stock) hits.set(target, { symbol: target, name: stock.name })
+  }
+  if (!hits.size && responses.every((r) => r.status === 'rejected')) throw new Error('Search unavailable')
+  function rank({ symbol, name }: Instrument) {
+    if (symbol === target) return 0
+    if (symbol.split('.')[0] === upper) return 1
+    return /\bCDR\b/i.test(name) && name.toUpperCase().startsWith(upper) ? 2 : 3
+  }
+  return [...hits.values()].sort((a, b) => rank(a) - rank(b)).slice(0, 16)
+}
+
+export async function canadaMatches(term: string) {
+  const names = new Map((await searchCanada(term)).map((r) => [r.symbol, r.name]))
+  if (!names.size) return []
+  return (await marketBatch([...names.keys()], true))
+    .filter((r) => r.time <= Date.now() + 60000)
+    .sort((a, b) => b.volume - a.volume || a.symbol.localeCompare(b.symbol))
+    .map((r) =>
+      /\bCDR\b/i.test(names.get(r.symbol) ?? '')
+        ? { ...r, name: names.get(r.symbol)!, type: 'Stock' as const }
+        : r,
+    )
+}
+
+export async function search(feed: Feed, term: string): Promise<Instrument[]> {
   if (feed === 'practice') return findPractice(term)
   const raw = await request(
     '/v1/finance/search?newsCount=0&quotesCount=20&q=' + encodeURIComponent(term),
     300,
   )
   const row = nameFields.extend({
-    symbol: canadian ? z.union([canadianSymbol, ticker]) : ticker,
+    symbol: ticker,
     quoteType: z.enum(['EQUITY', 'ETF']),
-    exchange: canadian ? z.union([canadianExchanges, z.enum(exchanges)]) : z.enum(exchanges),
+    exchange: z.enum(exchanges),
   })
   const results = z
     .object({ quotes: z.array(z.unknown()) })
     .parse(raw)
     .quotes.flatMap((item) => {
       const q = row.safeParse(item)
-      if (!q.success) return []
-      const { symbol, exchange } = q.data
-      if (
-        canadian &&
-        !(symbol.includes('.')
-          ? matchesCanada(symbol, exchange)
-          : z.enum(exchanges).safeParse(exchange).success)
-      )
-        return []
-      return [{ symbol, name: display(q.data) }]
+      return q.success ? [{ symbol: q.data.symbol, name: display(q.data) }] : []
     })
-  if (canadian)
-    return results
-      .sort((a, b) => Number(b.symbol.includes('.')) - Number(a.symbol.includes('.')))
-      .slice(0, 16)
   // Company searches may return leveraged funds before (or instead of)
   // the underlying stock. Only promote a match verified by the provider.
   const company = term.trim().toLowerCase().replaceAll(' ', '')

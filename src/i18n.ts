@@ -4,6 +4,20 @@ import type { Language } from '../shared'
 export const LanguageContext = createContext<Language>('en')
 const zh: Record<string, string> = {
   'Only CAD stocks and ETFs on the TSX are supported.': '仅支持多伦多交易所加元股票和 ETF。',
+  'Canada · CAD': '加拿大 · 加元',
+  'US · USD + FX': '美国 · 美元 + 换汇',
+  'Trading market': '交易市场',
+  'Canadian search unavailable. Showing loaded matches.': '加拿大搜索暂不可用，仅显示已加载的结果。',
+  'Canadian search includes listings beyond Most active.': '加拿大搜索也涵盖最活跃列表以外的证券。',
+  'Compare US currency conversion costs': '比较美元换汇成本',
+  'Trade amount (USD)': '交易金额（美元）',
+  'Spread per US$1': '每美元换汇点差',
+  'Estimated one-way FX cost': '预计单程换汇成本',
+  'Two conversions at the same USD amount': '相同美元金额两次换汇',
+  'Invalid order amount': '无效的订单金额',
+  'Actual rates vary. This excludes US regulatory charges and changes in price or exchange rate.':
+    '实际汇率可能不同，未计入美国监管费用、价格或汇率变化。',
+  'RBC pricing': 'RBC 收费标准',
   Open: '开市',
   'No holdings yet.': '暂无持仓。',
   'No matching companies.': '没有匹配的公司。',

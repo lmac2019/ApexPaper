@@ -5,7 +5,7 @@ import { request, canadianSymbol, ticker } from './market'
 import { fxTable, priorRate } from './fx'
 import { usListing } from '../cad'
 
-export const seriesInput = z
+const current = z
   .object({
     account: z.enum(['practice', 'cad', 'market']),
     period: z.enum(periods),
@@ -19,9 +19,26 @@ export const seriesInput = z
     symbols.every((s) =>
       account === 'practice'
         ? hasPracticeSymbol(s)
-        : ticker.safeParse(s).success || (account === 'cad' && canadianSymbol.safeParse(s).success),
+        : ticker.safeParse(s).success ||
+          (account === 'market' && ['^GSPC', '^IXIC'].includes(s)) ||
+          (account === 'cad' && canadianSymbol.safeParse(s).success),
     ),
   )
+// Existing M33 clients request span rather than period and purpose.
+const spans = { day: '1D', week: '1W', month: '1M', year: '1Y', daily: '5Y' } as const
+export const seriesInput = z.preprocess((value) => {
+  const legacy = z
+    .object({ span: z.enum(['day', 'week', 'month', 'year', 'daily']) })
+    .passthrough()
+    .safeParse(value)
+  if (!legacy.success) return value
+  const { span, ...params } = legacy.data
+  return {
+    ...params,
+    period: params.account === 'practice' && span === 'daily' ? '1Y' : spans[span],
+    purpose: 'equity',
+  }
+}, current)
 const ranges = {
   '1D': '1d&interval=5m',
   '1W': '5d&interval=15m',
@@ -46,8 +63,11 @@ export async function series({ account, symbols, period, purpose }: z.infer<type
   const convert = account === 'cad' && purpose === 'equity' && symbols.some(usListing)
   const [data, rates] = await Promise.all([
     request(
-      '/v8/finance/spark?symbols=' + [...symbols].sort().join(',') + '&range=' + ranges[period],
-      period === '1D' ? 15 : 60,
+      '/v8/finance/spark?symbols=' +
+        [...symbols].sort().map(encodeURIComponent).join(',') +
+        '&range=' +
+        ranges[period],
+      period === '1D' ? 15 : period === '5Y' ? 900 : 60,
     ),
     convert
       ? fxTable(

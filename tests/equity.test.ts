@@ -92,3 +92,19 @@ test('series endpoint validates account, tickers and batch size and applies hist
   assert.equal(data['RY.TO'][0].price, 10000)
   assert.equal((await series(seriesInput.parse({ ...input, purpose: 'trend' }))).AAPL[0].price, 10000)
 })
+
+test('M33 history requests accept legacy spans and US benchmark symbols', () => {
+  for (const [span, period] of Object.entries({
+    day: '1D',
+    week: '1W',
+    month: '1M',
+    year: '1Y',
+    daily: '5Y',
+  })) {
+    const parsed = seriesInput.parse({ span, account: 'market', symbols: 'VT,^GSPC,^IXIC' })
+    assert.equal(parsed.period, period)
+    assert.equal(parsed.purpose, 'equity')
+  }
+  assert.equal(seriesInput.parse({ span: 'daily', account: 'practice', symbols: 'VT' }).period, '1Y')
+  assert.equal(seriesInput.safeParse({ span: 'week', account: 'cad', symbols: '^GSPC' }).success, false)
+})

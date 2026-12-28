@@ -106,10 +106,14 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
     [sell, side] = useState(false),
     [review, set] = useState<Review | null>(null),
     [message, say] = useState('')
+  const [venue, setVenue] = useState<'cad' | 'market'>('cad')
   const find = useQuery({
-    queryKey: ['cadSearch', term],
+    queryKey: ['cadSearch', venue, term],
     enabled: !!term,
-    queryFn: () => api<Instrument[]>('cad/search?q=' + encodeURIComponent(term)),
+    queryFn: () =>
+      api<Instrument[]>(
+        (venue === 'cad' ? 'cad/search?q=' : 'search?feed=market&q=') + encodeURIComponent(term),
+      ),
   })
   const [resume, setResume] = useState<BrowsePosition>()
   const [quick, setQuick] = useState(false)
@@ -212,11 +216,16 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
     setShares('1')
   }
   const exact = term.toUpperCase()
-  const direct = /^[A-Z][A-Z0-9-]{0,11}$/.test(exact)
-    ? [exact + '.TO', exact]
-    : /^[A-Z0-9][A-Z0-9-]{0,17}\.(TO|NE|CN|V)$/.test(exact)
-      ? [exact]
-      : []
+  const direct =
+    venue === 'market'
+      ? /^[A-Z][A-Z0-9-]{0,11}$/.test(exact)
+        ? [exact]
+        : []
+      : /^[A-Z][A-Z0-9-]{0,11}$/.test(exact)
+        ? [exact + '.TO']
+        : /^[A-Z0-9][A-Z0-9-]{0,17}\.(TO|NE|CN|V)$/.test(exact)
+          ? [exact]
+          : []
   const ticket = (
     <>
       {' '}
@@ -398,6 +407,7 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
       {page === 'Portfolio' && (
         <>
           {holdings}
+          <FxCosts />
           {history}
         </>
       )}
@@ -494,6 +504,13 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
           </div>
           <div className="cadCols">
             <div className="card">
+              <div className="cadPicks" role="group" aria-label={tr('Trading market')}>
+                {(['cad', 'market'] as const).map((v) => (
+                  <button key={v} aria-pressed={venue === v} onClick={() => setVenue(v)}>
+                    {tr(v === 'cad' ? 'Canada · CAD' : 'US · USD + FX')}
+                  </button>
+                ))}
+              </div>
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
@@ -501,9 +518,9 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
                 }}
               >
                 <label>
-                  {tr('Canadian or US ticker or company')}
+                  {tr('Search symbol or company')}
                   <input
-                    placeholder="RY.TO, ANTH.NE, AAPL"
+                    placeholder={venue === 'cad' ? 'RY.TO, ANTH.NE' : 'AAPL, SPY'}
                     maxLength={60}
                     value={input}
                     onChange={(e) => type(e.target.value)}
@@ -527,7 +544,13 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
                       </button>
                     </div>
                   ))}
-                  {find.isFetching ? '…' : !find.data?.length ? <p>{tr('No matching companies.')}</p> : null}
+                  {find.isError ? (
+                    tr('Search unavailable.')
+                  ) : find.isFetching ? (
+                    '…'
+                  ) : !find.data?.length ? (
+                    <p>{tr('No matching companies.')}</p>
+                  ) : null}
                 </div>
               ) : (
                 <div className="cadPicks">
@@ -539,6 +562,7 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
                 </div>
               )}
               {!showTotal && ticket}
+              <FxCosts />
             </div>
             <div>
               {holdings}
@@ -568,5 +592,40 @@ function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; 
         </Modal>
       )}
     </>
+  )
+}
+
+function FxCosts() {
+  const tr = useText()
+  const [amount, setAmount] = useState('1000')
+  const cents = Math.round(Number(amount) * 100)
+  // Spread is quoted per USD, independent of the reference FX rate.
+  const spread =
+    /^\d+(\.\d{0,2})?$/.test(amount) && cents > 0 && cents <= 10000000000
+      ? settleUsd(cents, 10000, false)
+      : null
+  return (
+    <details className="cadFx">
+      <summary>{tr('Compare US currency conversion costs')}</summary>
+      <label>
+        {tr('Trade amount (USD)')}
+        <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
+      </label>
+      {spread ? (
+        <>
+          <Pair label={tr('Spread per US$1')}>C${(spread.points / 10000).toFixed(4)}</Pair>
+          <Pair label={tr('Estimated one-way FX cost')}>{money(spread.fee)}</Pair>
+          <Pair label={tr('Two conversions at the same USD amount')}>{money(2 * spread.fee)}</Pair>
+        </>
+      ) : (
+        <p>{tr('Invalid order amount')}</p>
+      )}
+      <p>
+        {tr('Actual rates vary. This excludes US regulatory charges and changes in price or exchange rate.')}
+      </p>
+      <a className="link" href="https://www.rbcdirectinvesting.com/pricing/" target="_blank" rel="noreferrer">
+        {tr('RBC pricing')}
+      </a>
+    </details>
   )
 }

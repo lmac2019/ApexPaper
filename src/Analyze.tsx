@@ -1,6 +1,6 @@
 import { BondBoard } from './Funds'
 import { useText } from './i18n'
-import { useCallback, useLayoutEffect, useState } from 'react'
+import { useEffect, useCallback, useLayoutEffect, useState } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, ChevronsUpDown, RefreshCw, Search } from 'lucide-react'
 import {
@@ -216,16 +216,31 @@ export function Analyze(props: Props) {
   useLayoutEffect(() => {
     if (resume && stocks.length) window.scrollTo(0, resume.top)
   }, [resume, !!stocks.length])
-  const ranked = withIndexFundsFirst(stocks)
+  const term = filter.trim().toLowerCase()
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    if (!props.cadTrade || !term) return
+    const timer = setTimeout(() => setQuery(term), 300)
+    return () => clearTimeout(timer)
+  }, [!!props.cadTrade, term])
+  const remote = useQuery({
+    queryKey: ['cad-matches', term],
+    enabled: !!props.cadTrade && term.length > 0 && query === term && term.length <= 60,
+    queryFn: () => api<RankedStock[]>('cad/matches?q=' + encodeURIComponent(term)),
+    staleTime: 60000,
+  })
+  const extras = props.cadTrade && term ? (remote.data ?? []) : []
+  const found = new Set(extras.map((s) => s.symbol))
+  const ranked = withIndexFundsFirst([...stocks.filter((s) => !found.has(s.symbol)), ...extras])
   const paging =
     type === 'Bonds' || (type === 'Stocks' && !props.paging?.moreStocks) ? undefined : props.paging
-  const term = filter.trim().toLowerCase()
   const matches = ranked.filter(
     (s) =>
       (type === 'All' ||
         type === s.type + 's' ||
         (type === 'Bonds' && (props.cadTrade ? canadianBonds : bondFunds).includes(s.symbol))) &&
-      [s.name, s.symbol, indexNames[s.symbol]].some((text) => text?.toLowerCase().includes(term)),
+      (found.has(s.symbol) ||
+        [s.name, s.symbol, indexNames[s.symbol]].some((text) => text?.toLowerCase().includes(term))),
   )
   const bondView = !props.cadTrade && type === 'Bonds' && feed === 'market'
   const historical = sort?.column === 'week' || sort?.column === 'year'
@@ -308,6 +323,17 @@ export function Analyze(props: Props) {
           </select>
         )}
       </div>
+      {props.cadTrade && term && (
+        <small role="status">
+          {tr(
+            remote.isError
+              ? 'Canadian search unavailable. Showing loaded matches.'
+              : remote.isFetching
+                ? 'Searching…'
+                : 'Canadian search includes listings beyond Most active.',
+          )}
+        </small>
+      )}
       {!bondView && type === 'Bonds' && (
         <small className="fund-note">
           {tr('Bond ETFs trade by the share. Returns shown here exclude interest distributions.')}

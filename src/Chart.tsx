@@ -528,13 +528,11 @@ export function Chart({
   const benchmarks =
     feed === 'cad'
       ? [
-          defaultBenchmarks[0],
+          { ...defaultBenchmarks[0], symbol: 'XEQT.TO', label: 'XEQT' },
           { ...defaultBenchmarks[1], symbol: 'VFV.TO', label: 'VFV · S&P 500' },
           { ...defaultBenchmarks[2], symbol: 'ZNQ.TO', label: 'ZNQ · Nasdaq 100' },
         ]
-      : feed === 'market'
-        ? [{ ...defaultBenchmarks[0], symbol: 'VT', label: 'VT' }, ...defaultBenchmarks.slice(1)]
-        : defaultBenchmarks
+      : defaultBenchmarks
   const fund = feed === 'market' && q.isETF && q.currency === 'USD'
   const [mode, setMode] = useState(fund && bonds[q.symbol] ? 'Total return' : 'Price')
   const priceView = !fund || mode === 'Price'

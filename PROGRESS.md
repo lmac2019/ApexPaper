@@ -4,6 +4,8 @@
 
 ## Resume here
 
+**2026-12-28 UTC · Comparing M33.** Verified live JS and CSS against recovery/m33. Fixed the Replay test selector after run 52234434108, restored VT in Practice, Canadian CDR discovery, CAD portfolio and legacy series requests, and the FX comparison. Local 37 tests, build and dry run passed. Next compare both Workers and UIs with isolated test data and check GitHub Actions. Deployment remains blocked.
+
 **2026-12-28 UTC · M33 reconstruction, third milestone on `rebuild/m33`.** Added pinned Total for USD and CAD in src/TotalChart.tsx and src/equity.ts. Restored homepage holdings, chart links from recent trades, day changes, persistent sorted lists, batched day trends and calendar-based polling. Five focused unit tests, targeted Playwright flows and the Worker dry run passed locally. No deployment. Account navigation, Canadian discovery, settlement and FX were restored in earlier commits through 9199920.
 
 **Next:** Compare the rebuilt UI and live M33 on mobile and desktop. Verify Canadian listing coverage, intraday history and delayed prices during market hours. Keep automatic deployment off until verified. Ten migration names and 36 schema objects matched in earlier read-only checks. See recovery/m33 for the compiled reference. Closed-market GoSmart order handling is separate follow-up work.

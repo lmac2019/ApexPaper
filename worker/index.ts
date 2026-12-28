@@ -1,7 +1,7 @@
 import { series, seriesInput } from './series'
 import { canadianSources, discoverCanada } from './canada'
-import { canadianSymbol, latestListings } from './market'
-import { cadRoutes } from './cad'
+import { canadianSymbol, latestListings, searchCanada, canadaMatches } from './market'
+import { cadRoutes, readQuote } from './cad'
 import { issuerFacts } from './facts'
 import { rates } from './rates'
 import { fundHistory, processIncome } from './funds'
@@ -119,6 +119,35 @@ app.get('/search', (c) => {
   const term = z.string().trim().min(1).max(60).parse(c.req.query('q'))
   return marketResult(() => search(c.get('feed'), term))
 })
+app.get('/cad/active', () => marketResult(() => latestListings(canadianSources())))
+app.get('/cad/discover', (c) => {
+  const page = z.coerce.number().int().min(0).max(5499).parse(c.req.query('page'))
+  const session = z.coerce.number().int().positive().parse(c.req.query('session'))
+  return marketResult(() => discoverCanada(page, session))
+})
+app.get('/cad/performance', (c) => {
+  const symbols = z.array(canadianSymbol).min(1).max(batchSize).parse(c.req.query('symbols')?.split(','))
+  const asOf = z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(Date.now() + 60000)
+    .parse(c.req.query('asOf'))
+  return marketResult(() => performanceHistory('market', symbols, asOf))
+})
+app.get('/cad/search', (c) => {
+  const term = z.string().trim().min(1).max(60).parse(c.req.query('q'))
+  return marketResult(() => searchCanada(term))
+})
+app.get('/cad/matches', (c) => {
+  const term = z.string().trim().min(1).max(60).parse(c.req.query('q'))
+  return marketResult(() => canadaMatches(term))
+})
+app.get('/cad/quote', (c) => {
+  const symbol = z.union([canadianSymbol, ticker]).parse(c.req.query('symbol'))
+  const period = z.enum(periods).default('1D').parse(c.req.query('period'))
+  return marketResult(() => readQuote(symbol, false, period))
+})
 app.use('*', async (c, next) => {
   const session = await auth(c.env, new URL(c.req.url).origin).api.getSession({ headers: c.req.raw.headers })
   const user = session?.user
@@ -140,22 +169,6 @@ app.use('*', async (c, next) => {
   return next()
 })
 
-app.get('/cad/active', () => marketResult(() => latestListings(canadianSources())))
-app.get('/cad/discover', (c) => {
-  const page = z.coerce.number().int().min(0).max(5499).parse(c.req.query('page'))
-  const session = z.coerce.number().int().positive().parse(c.req.query('session'))
-  return marketResult(() => discoverCanada(page, session))
-})
-app.get('/cad/performance', (c) => {
-  const symbols = z.array(canadianSymbol).min(1).max(batchSize).parse(c.req.query('symbols')?.split(','))
-  const asOf = z.coerce
-    .number()
-    .int()
-    .positive()
-    .max(Date.now() + 60000)
-    .parse(c.req.query('asOf'))
-  return marketResult(() => performanceHistory('market', symbols, asOf))
-})
 app.route('/cad', cadRoutes())
 app.route('/replays', replays)
 app.route('/orders', orders)

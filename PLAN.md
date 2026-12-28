@@ -107,3 +107,7 @@ Use the archived Worker and frontend as references and preserve production data.
 2. Carry the selected account through Markets, Analyze, portfolio and history. Restore Canadian discovery, accurate position basis and daily changes, and order actions.
 3. Restore the pinned Total chart with cash and holdings history, trade lines and benchmarks. Restore home positions, configurable lists and persistent preferences. Check polling and list stability.
 4. Compare against M33 and run CI before enabling deployment. Address extended sessions and queued GoSmart orders separately after checking broker rules.
+
+### M33 deployment gate
+
+Before deployment, compare the rebuilt app against the deployed version on phone and desktop. Check the API contracts, account switching, market data, chart behavior, fees, order execution, rankings and privacy. Exercise writes against disposable local databases only. Keep production unchanged while any feature or logic discrepancy remains unresolved.

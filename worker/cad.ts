@@ -1,12 +1,12 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Env } from './auth'
-import { canadianSymbol, ticker, matchesCanada, quote as marketQuote, search } from './market'
+import { canadianSymbol, ticker, matchesCanada, quote as marketQuote } from './market'
 import { cadLedger, settleUsd, usListing, type CadFill, type CadBook } from '../cad'
 import { fxTable, sessionRates } from './fx'
 
 import { periods, type Period } from '../shared'
-async function readQuote(symbol: string, fresh = false, period: Period = '1D') {
+export async function readQuote(symbol: string, fresh = false, period: Period = '1D') {
   const us = usListing(symbol)
   const quote = await marketQuote(us ? 'market' : 'cad', symbol, period, fresh)
   if (quote.marketState === 'closed') quote.reason = 'Market closed.'
@@ -65,16 +65,24 @@ export function cadRoutes(load = readQuote) {
       .run()
     return c.json({ ok: true })
   })
-  app.get('/search', async (c) =>
-    c.json(await search('market', z.string().trim().min(1).max(60).parse(c.req.query('q')), true)),
-  )
-  app.get('/quote', async (c) => {
-    const q = await load(
-      listing.parse(c.req.query('symbol')),
-      false,
-      z.enum(periods).default('1D').parse(c.req.query('period')),
-    ).catch(() => null)
-    return q ? c.json(q) : c.json({ error: 'Quote unavailable.' }, 503)
+  app.get('/portfolio', async (c) => {
+    const b = await book(c.env.DB, c.get('owner'))
+    if (!b) return c.json({ error: 'Open your CAD account first.' }, 409)
+    const { version, cash, holdings: positions, favorites, history } = b
+    const trades = history.map(
+      ({ symbol, price, created, requestId, quoteTime, settled, fee, quantity }) => ({
+        symbol,
+        price,
+        created,
+        requestId,
+        quoteTime,
+        settled,
+        fee,
+        shares: Math.abs(quantity),
+        side: quantity > 0 ? 'Buy' : 'Sell',
+      }),
+    )
+    return c.json({ version, cash, positions, trades, favorites })
   })
   app.post('/favorite', async (c) => {
     const { symbol, save } = z.strictObject({ symbol: listing, save: z.boolean() }).parse(await c.req.json())

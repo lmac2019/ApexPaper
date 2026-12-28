@@ -462,3 +462,50 @@ test('Canadian discovery follows the screener into TSX and Venture directory gro
   assert.equal((await discoverCanada(5400, session)).next, null)
   assert.equal((await discoverCanada(100, session + 1)).stocks.length, 0)
 })
+
+test('Canadian search requests local listings and CDRs, deduplicates and preserves issuer names', async (t) => {
+  const { searchCanada, canadaMatches } = await import('../worker/market')
+  const terms = new Set<string>()
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const params = new URL(url).searchParams
+    if (params.has('q')) {
+      terms.add(params.get('q')!)
+      assert.equal(params.get('region'), 'CA')
+      return Response.json({
+        quotes: [
+          { symbol: 'ANT', exchange: 'NMS', shortname: 'Anthropic', quoteType: 'EQUITY' },
+          { symbol: 'ANTH.NE', exchange: 'NEO', shortname: 'Anthropic CDR', quoteType: 'ETF' },
+          { symbol: 'ANTH.TO', exchange: 'NEO', shortname: 'Wrong exchange', quoteType: 'ETF' },
+        ],
+      })
+    }
+    return Response.json({
+      spark: {
+        result: [
+          {
+            symbol: 'ANTH.NE',
+            response: [
+              {
+                meta: {
+                  symbol: 'ANTH.NE',
+                  exchangeName: 'NEO',
+                  currency: 'CAD',
+                  instrumentType: 'ETF',
+                  regularMarketTime: seconds,
+                  regularMarketVolume: 200,
+                  regularMarketPrice: 40,
+                  chartPreviousClose: 39,
+                },
+              },
+            ],
+          },
+        ],
+      },
+    })
+  })
+  assert.deepEqual(await searchCanada('ANTH'), [{ symbol: 'ANTH.NE', name: 'Anthropic CDR' }])
+  assert.deepEqual(terms, new Set(['ANTH', 'ANTH.TO', 'ANTH CDR']))
+  const [match] = await canadaMatches('Anthropic')
+  assert.equal(match.name, 'Anthropic CDR')
+  assert.equal(match.type, 'Stock')
+})

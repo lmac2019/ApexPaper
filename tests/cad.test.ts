@@ -78,6 +78,11 @@ test('CAD ledger charges a fee once per fill, protects balances, ownership and c
   assert.deepEqual(results.map((r) => r.status).sort(), [200, 409])
   await req('/trade', order)
   await req('/open', {})
+  const oldClient = (await (await req('/portfolio')).json()) as any
+  assert.equal(oldClient.trades[0].side, 'Buy')
+  assert.equal(oldClient.trades[0].settled, 100000)
+  assert.deepEqual(oldClient.positions, [{ symbol: 'RY.TO', basis: 100000, shares: 10 }])
+  assert.equal((await req('/portfolio', undefined, 'b')).status, 409)
   const bought = await state()
   assert.equal(bought.cash, 9900000)
   assert.equal(bought.history.length, 1)

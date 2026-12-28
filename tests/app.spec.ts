@@ -27,7 +27,7 @@ async function trade(page: Page, side: string, shares: string) {
   await page.getByText('Review order').click()
   await page.getByText('Confirm paper ' + side.toLowerCase()).click()
   await expect(page.locator('dialog')).toHaveCount(0)
-  await expect(page.locator('.recent tbody tr').first().locator('.tag')).toHaveText(side)
+  await expect(page.locator('.recent tbody tr, .replay tbody tr').first().locator('.tag')).toHaveText(side)
 }
 test('personal account, watchlist, buy and sell, chart, sign back in', async ({ page }) => {
   const email = randomUUID() + '@example.com'
@@ -146,7 +146,7 @@ test('phone supports small screens, themes and comparisons', async ({ page }) =>
   await page.setViewportSize({ width: 360, height: 840 })
   await page.goto('/')
   await page.locator('#theme').click()
-  await page.getByText('XEQT', { exact: true }).click()
+  await page.getByText('VT', { exact: true }).click()
   await page.getByText('Nasdaq', { exact: true }).click()
   await expect(page.locator('.legend span')).toHaveCount(3)
   await expect(page.locator('body')).toHaveCSS('width', '360px')
@@ -791,6 +791,10 @@ test('CAD account opens once and reviews Canadian and US fees on mobile', async 
   await page.getByRole('button', { name: /RBC GoSmart/ }).click()
   await expect(page.getByText('C$100,000.00').first()).toBeVisible()
   await page.getByText('Open paper account').click()
+  await page.getByText('Compare US currency conversion costs').click()
+  await page.getByLabel('Trade amount (USD)').fill('25000')
+  await expect(page.locator('.cadFx')).toContainText('C$400.00')
+  await expect(page.locator('.cadFx')).toContainText('C$800.00')
   await expect(page.getByText('C$99,900.00')).toBeVisible()
   await page.getByRole('button', { name: 'Save RY.TO to watchlist' }).click()
   await expect(page.getByRole('button', { name: 'Remove RY.TO from watchlist' })).toBeVisible()
