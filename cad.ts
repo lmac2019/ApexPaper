@@ -14,8 +14,8 @@ export type CadBook = {
   cash: number
   version: number
   fees: number
-  holdings: { symbol: string; shares: number }[]
-  history: CadFill[]
+  holdings: { symbol: string; shares: number; basis: number }[]
+  history: (CadFill & { settled: number; realized: number | null })[]
   favorites: string[]
 }
 
@@ -30,4 +30,74 @@ export function settleUsd(usd: number, rate: number, sell: boolean) {
   const fee = Math.round((usd * points) / 10000)
   const principal = Math.round((usd * rate) / 10000)
   return { fee, points, principal, total: principal + (sell ? -fee : fee) }
+}
+
+export const canadianBonds = [
+  'ZAG.TO',
+  'VAB.TO',
+  'XBB.TO',
+  'XSB.TO',
+  'VSB.TO',
+  'XLB.TO',
+  'ZFL.TO',
+  'XCB.TO',
+  'ZCS.TO',
+  'XRB.TO',
+]
+
+// Apply fills oldest first. Differences in cash capture the executed conversion
+// and fees even when the historical FX reference rate is no longer available.
+export function cadLedger(fills: CadFill[], favorites: string[]): CadBook {
+  const holdings = new Map<string, { symbol: string; shares: number; basis: number }>()
+  let cash = cadStart,
+    fees = 0
+  const history = fills
+    .map((fill) => {
+      const { symbol, quantity } = fill
+      const settled = Math.abs(fill.cash - cash)
+      cash = fill.cash
+      fees += fill.fee
+      const position = holdings.get(symbol) ?? { symbol, shares: 0, basis: 0 }
+      const removed = quantity < 0 ? Math.round((position.basis * -quantity) / position.shares) : 0
+      position.basis += quantity > 0 ? settled : -removed
+      position.shares += quantity
+      if (position.shares) holdings.set(symbol, position)
+      else holdings.delete(symbol)
+      return { ...fill, settled, realized: quantity < 0 ? settled - removed : null }
+    })
+    .reverse()
+  return { cash, fees, history, version: history[0]?.id ?? 0, holdings: [...holdings.values()], favorites }
+}
+
+// Compare equity with the previous close. Undo session fills before pricing
+// opening shares, including positions that were fully sold during the day.
+export function cadDayChange(
+  book: CadBook,
+  marks: Map<string, import('./shared').Quote>,
+  total: number | null,
+) {
+  if (total === null) return null
+  const day = 86400000
+  const latest = Math.max(0, ...Array.from(marks.values(), (q) => q.time))
+  if (!latest) return book.holdings.length ? null : 0
+  const session = Math.floor(latest / day) * day
+  const opening = new Map(book.holdings.map((p) => [p.symbol, p.shares]))
+  let prior = book.cash
+  for (const f of book.history) {
+    if (f.quoteTime < session) break
+    if (f.quoteTime >= session + day) return null
+    prior += f.quantity > 0 ? f.settled : -f.settled
+    opening.set(f.symbol, (opening.get(f.symbol) ?? 0) - f.quantity)
+  }
+  for (const [symbol, shares] of opening) {
+    if (!shares) continue
+    const q = marks.get(symbol)
+    if (!q || q.marketState === 'unsupported') return null
+    const current = q.time >= session
+    const fx = usListing(symbol) ? (current ? q.fx?.previous : q.fx?.rate) : 10000
+    const price = current ? q.previous : q.price
+    if (!price || !fx) return null
+    prior += Math.round((price * shares * fx) / 10000)
+  }
+  return total - prior
 }

@@ -1,4 +1,4 @@
-import { Cad } from './Cad'
+import { Cad, type CadPage } from './Cad'
 import { useText, LanguageContext } from './i18n'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -48,9 +48,23 @@ const pages = {
 }
 type View = 'CAD' | Page | 'Analyze' | 'Replay' | 'Rankings'
 function currentView(): View {
-  if (location.hash === '#cad') return 'CAD'
+  if (/^#cad(?:\/|$)/.test(location.hash)) return 'CAD'
+  if (location.hash === '#portfolio') return 'Portfolio'
+  if (location.hash === '#history') return 'History'
   if (location.hash === '#rankings') return 'Rankings'
   return location.hash === '#analyze' ? 'Analyze' : location.hash === '#replay' ? 'Replay' : 'Markets'
+}
+function currentCadPage(): CadPage {
+  switch (location.hash) {
+    case '#cad/analyze':
+      return 'Analyze'
+    case '#cad/portfolio':
+      return 'Portfolio'
+    case '#cad/history':
+      return 'History'
+    default:
+      return 'Markets'
+  }
 }
 function remember(key: string, value: string) {
   try {
@@ -73,7 +87,18 @@ function Dashboard({ profile }: { profile: Profile }) {
     document.documentElement.lang = profile.language ?? 'en'
   }, [profile.language])
   const [dark, setDark] = useState(() => recall('theme') === 'dark')
-  const [page, setPage] = useState<View>(currentView)
+  const accountKey = 'account-' + user?.id
+  const [cadPage, setCadPage] = useState<CadPage>(currentCadPage)
+  const [page, setPage] = useState<View>(() =>
+    user && !location.hash && recall(accountKey) === 'cad' ? 'CAD' : currentView(),
+  )
+  const cadSelected = page === 'CAD' || (page === 'Rankings' && !!user && recall(accountKey) === 'cad')
+  useEffect(() => {
+    if (user && page === 'CAD') {
+      remember(accountKey, 'cad')
+      if (!location.hash) window.history.replaceState(null, '', '#cad')
+    }
+  }, [page, user])
   const [browse, setBrowse] = useState<BrowsePosition>()
   const [feed, setFeed] = useState<Feed>(() => {
     const f = recall('trading-feed')
@@ -105,11 +130,13 @@ function Dashboard({ profile }: { profile: Profile }) {
   const analyzing = page === 'Analyze'
   useEffect(() => {
     function navigate() {
+      setCadPage(currentCadPage())
       setPage(currentView())
+      if (user) remember(accountKey, currentView() === 'CAD' ? 'cad' : 'usd')
     }
     window.addEventListener('hashchange', navigate)
     return () => window.removeEventListener('hashchange', navigate)
-  }, [])
+  }, [accountKey, user])
   const portfolio = useQuery({
     queryKey: ['portfolio', user?.id, feed],
     queryFn: () => api<Portfolio>('portfolio?feed=' + feed),
@@ -169,28 +196,25 @@ function Dashboard({ profile }: { profile: Profile }) {
     if (!user) return open(true)
     if (!favorite.isPending) favorite.mutate(s)
   }
-  function go(p: View) {
+  function goCad(next: CadPage) {
+    const hash = next === 'Markets' ? '#cad' : '#cad/' + next.toLowerCase()
+    if (location.hash !== hash) window.history.pushState(null, '', hash)
+    setCadPage(next)
+    setPage('CAD')
+    if (user) remember(accountKey, 'cad')
+    window.scrollTo({ top: 0 })
+  }
+  function go(p: View, usd = false) {
+    if (p === 'CAD') return goCad('Markets')
+    if (!usd && cadSelected && p !== 'Rankings' && p !== 'Replay') return goCad(p)
+    if (user && (usd || p === 'Replay')) remember(accountKey, 'usd')
     if (!user && (p === 'Portfolio' || p === 'History')) return open(true)
     if (p === 'Replay' && page !== 'Replay') setReplaySymbol(symbol)
-    const hash =
-      p === 'CAD'
-        ? '#cad'
-        : p === 'Rankings'
-          ? '#rankings'
-          : p === 'Replay'
-            ? '#replay'
-            : p === 'Analyze'
-              ? '#analyze'
-              : ''
+    const hash = p === 'Markets' ? '' : '#' + p.toLowerCase()
     const url = location.pathname + location.search + hash
     if (
       hash !== location.hash &&
-      (p === 'CAD' ||
-        page === 'CAD' ||
-        analyzing ||
-        p === 'Analyze' ||
-        p === 'Rankings' ||
-        page === 'Rankings')
+      (page === 'CAD' || analyzing || p === 'Analyze' || p === 'Rankings' || page === 'Rankings')
     )
       window.history.pushState(null, '', url)
     else window.history.replaceState(null, '', url)
@@ -231,7 +255,15 @@ function Dashboard({ profile }: { profile: Profile }) {
             {(Object.keys(pages) as (keyof typeof pages)[]).map((p) => {
               const Icon = pages[p]
               return (
-                <button className={page === p ? 'active' : ''} key={p} onClick={() => go(p)}>
+                <button
+                  className={
+                    (page === 'CAD' ? (cadPage === 'History' ? 'Portfolio' : cadPage) : page) === p
+                      ? 'active'
+                      : ''
+                  }
+                  key={p}
+                  onClick={() => go(p)}
+                >
                   <Icon className="i" />
                   {tr(p)}
                 </button>
@@ -271,16 +303,32 @@ function Dashboard({ profile }: { profile: Profile }) {
       <main className="wrap">
         {user && (
           <div className="accountSwitch">
-            <button aria-pressed={page !== 'CAD'} onClick={() => go('Markets')}>
+            <button
+              aria-pressed={!cadSelected}
+              onClick={() => go(page === 'CAD' ? cadPage : 'Markets', true)}
+            >
               {label} · USD
             </button>
-            <button aria-pressed={page === 'CAD'} onClick={() => go('CAD')}>
+            <button
+              aria-pressed={cadSelected}
+              onClick={() =>
+                goCad(page === 'Portfolio' || page === 'History' || page === 'Analyze' ? page : 'Markets')
+              }
+            >
               GoSmart · CAD
             </button>
           </div>
         )}
         {page === 'CAD' ? (
-          <Cad auto={auto} toggleAuto={toggleAuto} key={user?.id} owner={user?.id} login={() => open(true)} />
+          <Cad
+            page={cadPage}
+            go={goCad}
+            auto={auto}
+            toggleAuto={toggleAuto}
+            key={user?.id}
+            owner={user?.id}
+            login={() => open(true)}
+          />
         ) : page === 'Rankings' ? (
           <Rankings published={profile.published} settings={() => open(true)} />
         ) : page === 'Replay' ? (

@@ -2,7 +2,13 @@
 
 ## Reconstructed trading desk
 
-Sign in, select GoSmart · CAD and open the paper account. Each login has one private C$100,000 ledger. Canadian listings use the Yahoo suffixes .TO, .V, .NE or .CN. The server checks the venue, currency, instrument, session and price. US listings settle in CAD. Re-select a position or recent fill to load its chart. Markers currently cover the most recent 50 account fills.
+Sign in, select GoSmart · CAD and open the paper account. Each login has one private C$100,000 ledger. Canadian listings use the Yahoo suffixes .TO, .V, .NE or .CN. The server checks the venue, currency, instrument, session and price. US listings settle in CAD. Re-select a position or recent fill to load its chart. The chart uses all matching account fills. Markets shows the five latest trades. Portfolio and History use the full CAD ledger. Buy and sell reviews from Analyze and Portfolio use the same CAD settlement rules as Markets.
+
+## Account navigation and returns
+
+The account selector remembers the last account per login on this browser. CAD routes include `#cad/analyze`, `#cad/portfolio` and `#cad/history`. Rankings remain based on the public USD Market account. Analyze uses Canadian market data with a Canadian bond ETF filter, followed by TSX and TSX Venture directory pages. US listings remain accessible from the trading desk.
+
+CAD cost basis includes the original conversion and fees. Selling removes a proportional share of basis, rounded to cents. Realized profit is the CAD proceeds less that basis. The daily comparison uses the latest quoted session, restoring the previous closing cash and shares before applying previous closes and FX rates. Missing required prices display a dash.
 
 ## M33 simulation rules
 

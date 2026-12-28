@@ -1,11 +1,21 @@
-import { useState } from 'react'
+import { Analyze, type BrowsePosition } from './Analyze'
+import { useListings } from './discovery'
+import { useEffect, useState } from 'react'
 import { useMutation, useQueries, useQuery } from '@tanstack/react-query'
 import { Chart } from './Chart'
 import { api, client, quoteOptions } from './api'
 import { useText } from './i18n'
 import { Modal, Pair } from './ui'
-import { cadStart, settleUsd, usListing, type CadBook } from '../cad'
-import { usd, type Period, type Instrument, type Quote } from '../shared'
+import { cadDayChange, cadStart, settleUsd, usListing, type CadBook } from '../cad'
+import {
+  usd,
+  percent,
+  type RankedStock,
+  type Side,
+  type Period,
+  type Instrument,
+  type Quote,
+} from '../shared'
 import './cad.css'
 const money = (n: number) =>
   'C$' + (n / 100).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -15,7 +25,8 @@ function marketValue(q: Quote | undefined, shares: number) {
   if (!usListing(q.symbol)) return q.price * shares
   return q.fx ? Math.round((q.price * shares * q.fx.rate) / 10000) : null
 }
-type Polling = { auto: boolean; toggleAuto: () => void }
+export type CadPage = 'Markets' | 'Analyze' | 'Portfolio' | 'History'
+type Polling = { page: CadPage; go: (page: CadPage) => void; auto: boolean; toggleAuto: () => void }
 type Review = {
   symbol: string
   price: number
@@ -27,7 +38,14 @@ type Review = {
   requestId: string
 }
 
-export function Cad({ owner, login, auto, toggleAuto }: Polling & { owner?: string; login: () => void }) {
+export function Cad({
+  owner,
+  login,
+  auto,
+  toggleAuto,
+  page,
+  go,
+}: Polling & { owner?: string; login: () => void }) {
   const tr = useText()
   const key = ['cad', owner]
   const account = useQuery({
@@ -41,7 +59,7 @@ export function Cad({ owner, login, auto, toggleAuto }: Polling & { owner?: stri
   })
   const b = account.data?.account
   return (
-    <section className="cad">
+    <section className="cad" data-page={page}>
       <h1>RBC GoSmart · {tr('CAD simulator')}</h1>
       <p>
         {tr(
@@ -71,12 +89,12 @@ export function Cad({ owner, login, auto, toggleAuto }: Polling & { owner?: stri
           {open.error?.message}
         </div>
       ) : (
-        <Desk auto={auto} toggleAuto={toggleAuto} b={b} owner={owner} />
+        <Desk go={go} page={page} auto={auto} toggleAuto={toggleAuto} b={b} owner={owner} />
       )}
     </section>
   )
 }
-function Desk({ b, owner, auto, toggleAuto }: Polling & { b: CadBook; owner: string }) {
+function Desk({ b, owner, auto, toggleAuto, page, go }: Polling & { b: CadBook; owner: string }) {
   const tr = useText()
   const [symbol, pick] = useState('RY.TO'),
     [input, type] = useState(''),
@@ -90,10 +108,26 @@ function Desk({ b, owner, auto, toggleAuto }: Polling & { b: CadBook; owner: str
     enabled: !!term,
     queryFn: () => api<Instrument[]>('cad/search?q=' + encodeURIComponent(term)),
   })
+  const [resume, setResume] = useState<BrowsePosition>()
+  const [quick, setQuick] = useState(false)
+  useEffect(() => {
+    setQuick(false)
+    set(null)
+    say('')
+  }, [page])
+  const markets = page === 'Markets'
+  const ranking = useQuery({
+    queryKey: ['cadActive'],
+    enabled: page === 'Analyze',
+    queryFn: () => api<RankedStock[]>('cad/active'),
+    staleTime: 60000,
+  })
+  const listings = useListings(ranking.data ?? [], true, true)
   const [period, setPeriod] = useState<Period>('1D')
   const [selected, setSelected] = useState<string[]>([])
   const stock = useQuery({
-    ...quoteOptions('cad', symbol, period),
+    ...quoteOptions('cad', symbol, markets ? period : '1D'),
+    enabled: markets || quick,
     refetchInterval: (q) => (auto && q.state.data?.marketState !== 'closed' ? 15000 : false),
   })
   const save = useMutation({
@@ -101,11 +135,30 @@ function Desk({ b, owner, auto, toggleAuto }: Polling & { b: CadBook; owner: str
     onSuccess: () => client.invalidateQueries({ queryKey: ['cad', owner] }),
     onError: (e) => say(e.message),
   })
-  const marks = useQueries({ queries: b.holdings.map((p) => quoteOptions('cad', p.symbol)) })
+  const monitored = [
+    ...new Set([
+      ...b.holdings.map((p) => p.symbol),
+      ...b.history
+        .filter((f) => f.quantity < 0 && Date.now() - f.quoteTime < 7 * 86400000)
+        .map((f) => f.symbol),
+    ]),
+  ]
+  const marks = useQueries({
+    queries: monitored.map((id) => ({
+      ...quoteOptions('cad', id),
+      refetchInterval: (query: { state: { data?: Quote } }) =>
+        auto && query.state.data?.marketState !== 'closed' ? 15000 : (false as const),
+    })),
+  })
+  const prices = new Map<string, Quote>()
+  marks.forEach((m, i) => {
+    if (m.data && !m.isError) prices.set(monitored[i], m.data)
+  })
   const values = b.holdings.map((p, i) => (marks[i].isError ? null : marketValue(marks[i].data, p.shares)))
   const total = values.some((v) => v === null)
     ? null
     : values.reduce<number>((sum, v) => sum + (v ?? 0), b.cash)
+  const daily = prices.size === monitored.length ? cadDayChange(b, prices, total) : null
   const q = stock.isError ? undefined : stock.data
   const held = b.holdings.find((p) => p.symbol === symbol)?.shares ?? 0
   const qty = Number(shares) * (sell ? -1 : 1)
@@ -122,6 +175,7 @@ function Desk({ b, owner, auto, toggleAuto }: Polling & { b: CadBook; owner: str
   const trade = useMutation({
     mutationFn: ({ fee, change, ...order }: Review) => api('cad/trade', order),
     onSuccess: () => {
+      setQuick(false)
       say(tr('Paper trade filled.'))
       setShares('1')
     },
@@ -131,11 +185,14 @@ function Desk({ b, owner, auto, toggleAuto }: Polling & { b: CadBook; owner: str
       await Promise.all([client.invalidateQueries({ queryKey: ['cad', owner] }), stock.refetch()])
     },
   })
-  function choose(s: string) {
+  function choose(s: string, action?: Side) {
+    if (!action) go('Markets')
+    setQuick(!!action)
+    setPeriod('1D')
     pick(s)
     search('')
     type('')
-    side(false)
+    side(action === 'Sell')
     say('')
     setShares('1')
   }
@@ -145,11 +202,154 @@ function Desk({ b, owner, auto, toggleAuto }: Polling & { b: CadBook; owner: str
     : /^[A-Z0-9][A-Z0-9-]{0,17}\.(TO|NE|CN|V)$/.test(exact)
       ? [exact]
       : []
+  const ticket = (
+    <>
+      {' '}
+      <h2>
+        {symbol} · {q ? priceLabel(symbol, q.price) : '—'}
+      </h2>
+      {q ? (
+        <>
+          <p>{q.name}</p>
+          <small>
+            {new Date(q.time).toLocaleString()} · {q.eligible ? tr('Open') : tr(q.reason || 'Closed')}
+          </small>
+        </>
+      ) : (
+        stock.error?.message
+      )}
+      <button className="link" onClick={() => stock.refetch()}>
+        {tr('Refresh')}
+      </button>
+      <div className="cadPicks">
+        {[false, true].map((v) => (
+          <button
+            key={String(v)}
+            aria-pressed={v === sell}
+            onClick={() => {
+              side(v)
+            }}
+          >
+            {tr(v ? 'Sell' : 'Buy')}
+          </button>
+        ))}
+      </div>
+      <label>
+        {tr('Shares')} ({tr('Held')} {held})
+        <input inputMode="numeric" value={shares} onChange={(e) => setShares(e.target.value)} />
+      </label>
+      {q?.fx && (
+        <small>
+          USD/CAD · {(q.fx.rate / 10000).toFixed(4)} · {q.fx.date}
+          <br />
+          {tr('Bank of Canada reference rate. Actual rates vary.')}
+        </small>
+      )}
+      {valid && <Pair label={tr('Estimated FX fee')}>{money(settlement.fee)}</Pair>}
+      {q && valid && <Pair label={tr('Cash after trade')}>{money(cash)}</Pair>}
+      <button
+        className="primary"
+        disabled={!q?.eligible || !valid || cash < 0 || held + qty < 0 || trade.isPending}
+        onClick={() =>
+          q &&
+          set({
+            symbol,
+            price: q.price,
+            quantity: qty,
+            fee: settlement.fee,
+            change,
+            rate: q.fx?.rate,
+            version: b.version,
+            requestId: crypto.randomUUID(),
+          })
+        }
+      >
+        {tr('Review order')}
+      </button>
+      {message && <p role="status">{message}</p>}
+    </>
+  )
+  const holdings = (
+    <div className="card">
+      <h2>{tr('Holdings')}</h2>
+      {!b.holdings.length && <p>{tr('No holdings yet.')}</p>}
+      {b.holdings.map((p, i) => {
+        const value = values[i]
+        const gain = value === null ? null : value - p.basis
+        return (
+          <div className="cadPosition" key={p.symbol}>
+            <button className="link" onClick={() => choose(p.symbol)}>
+              {p.symbol} · {p.shares} {tr('Shares')}
+            </button>
+            <strong>{value === null ? '—' : money(value)}</strong>
+            <small>
+              {tr('Cost basis')} {money(p.basis)}
+            </small>
+            <span className={gain === null ? '' : gain >= 0 ? 'up' : 'down'}>
+              {gain === null ? '—' : money(gain) + ' (' + percent(gain / p.basis) + ')'}
+            </span>
+            <div className="listing-actions">
+              {(['Buy', 'Sell'] as const).map((action) => (
+                <button
+                  key={action}
+                  className={action === 'Buy' ? 'browse-buy' : 'browse-buy browse-sell'}
+                  aria-label={tr(action) + ' ' + p.symbol}
+                  onClick={() => choose(p.symbol, action)}
+                >
+                  {tr(action)}
+                </button>
+              ))}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+  const history = (
+    <div className="card">
+      <div className="spread">
+        <h2>{tr(markets ? 'Recent trades' : 'History')}</h2>
+        <button className="link" onClick={() => go(page === 'History' ? 'Portfolio' : 'History')}>
+          {tr(page === 'History' ? 'Portfolio' : 'History')} →
+        </button>
+      </div>
+      {!b.history.length
+        ? '—'
+        : (markets ? b.history.slice(0, 5) : b.history).map((f) => (
+            <button className="cadFill" key={f.id} onClick={() => choose(f.symbol)}>
+              <strong>
+                {tr(f.quantity > 0 ? 'Buy' : 'Sell')} {Math.abs(f.quantity)} {f.symbol} ·{' '}
+                {priceLabel(f.symbol, f.price)}
+              </strong>
+              <br />
+              <small>
+                {new Date(f.created).toLocaleString()} · {tr('Fees paid')} {money(f.fee)} ·{' '}
+                {tr('Cash change')} {money(f.quantity > 0 ? -f.settled : f.settled)}
+              </small>
+              {f.realized !== null && (
+                <div className={f.realized >= 0 ? 'up' : 'down'}>
+                  {tr('Realized P&L')} {money(f.realized)}
+                </div>
+              )}
+            </button>
+          ))}
+    </div>
+  )
   return (
     <>
       <div className="card cadStats">
         {[
           [tr('Portfolio value'), total === null ? '—' : money(total)],
+          [
+            tr('Total return'),
+            total === null ? '—' : money(total - cadStart) + ' (' + percent(total / cadStart - 1) + ')',
+          ],
+          [
+            tr('Day change'),
+            daily === null || total === null
+              ? '—'
+              : money(daily) + (total > daily ? ' (' + percent(daily / (total - daily)) + ')' : ''),
+          ],
           [tr('Available cash'), money(b.cash)],
           [tr('Fees paid'), money(b.fees)],
         ].map(([label, value]) => (
@@ -159,186 +359,137 @@ function Desk({ b, owner, auto, toggleAuto }: Polling & { b: CadBook; owner: str
           </div>
         ))}
       </div>
-      {b.favorites.length > 0 && (
-        <div className="cadPicks">
-          <strong>{tr('Watchlist')}</strong>
-          {b.favorites.map((s) => (
-            <button key={s} onClick={() => choose(s)}>
-              {s}
-            </button>
-          ))}
-        </div>
-      )}
-      {q?.points?.length ? (
-        <Chart
-          key={symbol}
-          feed="cad"
-          q={q}
-          pending={[]}
-          trades={b.history
-            .filter((f) => f.symbol === symbol)
-            .map((f) => ({ ...f, side: f.quantity > 0 ? 'Buy' : 'Sell', shares: Math.abs(f.quantity) }))}
-          period={period}
-          setPeriod={setPeriod}
-          selected={selected}
-          toggleComparison={(s) =>
-            setSelected((prev) => (prev.includes(s) ? prev.filter((v) => v !== s) : [...prev, s]))
-          }
-          polling={auto}
-          toggle={() => {
-            toggleAuto()
-            if (!auto) void stock.refetch()
+      {page === 'Analyze' && (
+        <Analyze
+          {...listings}
+          feed="market"
+          refreshing={ranking.isFetching}
+          failed={ranking.isError}
+          refresh={() => ranking.refetch()}
+          resume={resume}
+          select={(id, pos) => {
+            setResume(pos)
+            choose(id)
           }}
-          checkedAt={stock.dataUpdatedAt}
-          checking={stock.isFetching}
-          refresh={() => stock.refetch()}
-          stale={stock.isError}
-          saved={b.favorites.includes(symbol)}
-          onSave={(s) => {
-            if (!save.isPending) save.mutate(s)
-          }}
+          save={(id) => save.mutate(id)}
+          portfolio={{ cash: b.cash, positions: b.holdings, favorites: b.favorites, trades: [] }}
+          accountStale={false}
+          authenticated
+          login={() => {}}
+          notify={say}
+          cadTrade={choose}
         />
-      ) : null}
-      <div className="cadCols">
-        <div className="card">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              search(input.trim())
-            }}
-          >
-            <label>
-              {tr('Canadian or US ticker or company')}
-              <input
-                placeholder="RY.TO, ANTH.NE, AAPL"
-                maxLength={60}
-                value={input}
-                onChange={(e) => type(e.target.value)}
-              />
-            </label>
-            <button className="link">{tr('Search')}</button>
-          </form>
-          {term ? (
-            <div>
-              {direct
-                .filter((s) => !find.data?.some((r) => r.symbol === s))
-                .map((direct) => (
-                  <button key={direct} className="link" onClick={() => choose(direct)}>
-                    {tr('Try ticker')} {direct}
-                  </button>
-                ))}
-              {find.data?.map((r) => (
-                <div key={r.symbol}>
-                  <button className="link" onClick={() => choose(r.symbol)}>
-                    {r.symbol} · {r.name}
-                  </button>
-                </div>
-              ))}
-              {find.isFetching ? '…' : !find.data?.length ? <p>{tr('No matching companies.')}</p> : null}
-            </div>
-          ) : (
+      )}
+      {page === 'Portfolio' && (
+        <>
+          {holdings}
+          {history}
+        </>
+      )}
+      {page === 'History' && history}
+      {markets && (
+        <>
+          {b.favorites.length > 0 && (
             <div className="cadPicks">
-              {['RY.TO', 'XEQT.TO', 'VFV.TO', 'SHOP.TO', 'AAPL', 'SPY'].map((s) => (
+              <strong>{tr('Watchlist')}</strong>
+              {b.favorites.map((s) => (
                 <button key={s} onClick={() => choose(s)}>
                   {s}
                 </button>
               ))}
             </div>
           )}
-          <h2>
-            {symbol} · {q ? priceLabel(symbol, q.price) : '—'}
-          </h2>
-          {q ? (
-            <>
-              <p>{q.name}</p>
-              <small>
-                {new Date(q.time).toLocaleString()} · {q.eligible ? tr('Open') : tr(q.reason || 'Closed')}
-              </small>
-            </>
-          ) : (
-            stock.error?.message
-          )}
-          <button className="link" onClick={() => stock.refetch()}>
-            {tr('Refresh')}
-          </button>
-          <div className="cadPicks">
-            {[false, true].map((v) => (
-              <button
-                key={String(v)}
-                aria-pressed={v === sell}
-                onClick={() => {
-                  side(v)
+          {q?.points?.length ? (
+            <Chart
+              key={symbol}
+              feed="cad"
+              q={q}
+              pending={[]}
+              trades={b.history
+                .filter((f) => f.symbol === symbol)
+                .map((f) => ({ ...f, side: f.quantity > 0 ? 'Buy' : 'Sell', shares: Math.abs(f.quantity) }))}
+              period={period}
+              setPeriod={setPeriod}
+              selected={selected}
+              toggleComparison={(s) =>
+                setSelected((prev) => (prev.includes(s) ? prev.filter((v) => v !== s) : [...prev, s]))
+              }
+              polling={auto}
+              toggle={() => {
+                toggleAuto()
+                if (!auto) void stock.refetch()
+              }}
+              checkedAt={stock.dataUpdatedAt}
+              checking={stock.isFetching}
+              refresh={() => stock.refetch()}
+              stale={stock.isError}
+              saved={b.favorites.includes(symbol)}
+              onSave={(s) => {
+                if (!save.isPending) save.mutate(s)
+              }}
+            />
+          ) : null}
+          <div className="cadCols">
+            <div className="card">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  search(input.trim())
                 }}
               >
-                {tr(v ? 'Sell' : 'Buy')}
-              </button>
-            ))}
+                <label>
+                  {tr('Canadian or US ticker or company')}
+                  <input
+                    placeholder="RY.TO, ANTH.NE, AAPL"
+                    maxLength={60}
+                    value={input}
+                    onChange={(e) => type(e.target.value)}
+                  />
+                </label>
+                <button className="link">{tr('Search')}</button>
+              </form>
+              {term ? (
+                <div>
+                  {direct
+                    .filter((s) => !find.data?.some((r) => r.symbol === s))
+                    .map((direct) => (
+                      <button key={direct} className="link" onClick={() => choose(direct)}>
+                        {tr('Try ticker')} {direct}
+                      </button>
+                    ))}
+                  {find.data?.map((r) => (
+                    <div key={r.symbol}>
+                      <button className="link" onClick={() => choose(r.symbol)}>
+                        {r.symbol} · {r.name}
+                      </button>
+                    </div>
+                  ))}
+                  {find.isFetching ? '…' : !find.data?.length ? <p>{tr('No matching companies.')}</p> : null}
+                </div>
+              ) : (
+                <div className="cadPicks">
+                  {['RY.TO', 'XEQT.TO', 'VFV.TO', 'SHOP.TO', 'AAPL', 'SPY'].map((s) => (
+                    <button key={s} onClick={() => choose(s)}>
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {ticket}
+            </div>
+            <div>
+              {holdings}
+              {history}
+            </div>
           </div>
-          <label>
-            {tr('Shares')} ({tr('Held')} {held})
-            <input inputMode="numeric" value={shares} onChange={(e) => setShares(e.target.value)} />
-          </label>
-          {q?.fx && (
-            <small>
-              USD/CAD · {(q.fx.rate / 10000).toFixed(4)} · {q.fx.date}
-              <br />
-              {tr('Bank of Canada reference rate. Actual rates vary.')}
-            </small>
-          )}
-          {valid && <Pair label={tr('Estimated FX fee')}>{money(settlement.fee)}</Pair>}
-          {q && valid && <Pair label={tr('Cash after trade')}>{money(cash)}</Pair>}
-          <button
-            className="primary"
-            disabled={!q?.eligible || !valid || cash < 0 || held + qty < 0 || trade.isPending}
-            onClick={() =>
-              q &&
-              set({
-                symbol,
-                price: q.price,
-                quantity: qty,
-                fee: settlement.fee,
-                change,
-                rate: q.fx?.rate,
-                version: b.version,
-                requestId: crypto.randomUUID(),
-              })
-            }
-          >
-            {tr('Review order')}
-          </button>
-          {message && <p role="status">{message}</p>}
-        </div>
-        <div>
-          <div className="card">
-            <h2>{tr('Holdings')}</h2>
-            {!b.holdings.length && <p>{tr('No holdings yet.')}</p>}
-            {b.holdings.map((p, i) => (
-              <Pair key={p.symbol} label={p.shares + ' × ' + p.symbol}>
-                <button className="link" onClick={() => choose(p.symbol)}>
-                  {values[i] !== null ? money(values[i]) : '—'} →
-                </button>
-              </Pair>
-            ))}
-          </div>
-          <div className="card">
-            <h2>{tr('Recent trades')}</h2>
-            {!b.history.length
-              ? '—'
-              : b.history.map((f) => (
-                  <button className="cadFill" key={f.id} onClick={() => choose(f.symbol)}>
-                    <strong>
-                      {tr(f.quantity > 0 ? 'Buy' : 'Sell')} {Math.abs(f.quantity)} {f.symbol} ·{' '}
-                      {priceLabel(f.symbol, f.price)}
-                    </strong>
-                    <br />
-                    <small>
-                      {new Date(f.created).toLocaleString()} · {tr('Fees paid')} {money(f.fee)}
-                    </small>
-                  </button>
-                ))}
-          </div>
-        </div>
-      </div>
+        </>
+      )}
+      {quick && !review && (
+        <Modal title={tr(sell ? 'Sell' : 'Buy') + ' · ' + symbol} close={() => setQuick(false)}>
+          <div className="cadQuick">{ticket}</div>
+        </Modal>
+      )}
+      {message && !markets && !quick && <p role="status">{message}</p>}
       {review && (
         <Modal title={tr('Review order')} busy={trade.isPending} close={() => set(null)}>
           <h2>

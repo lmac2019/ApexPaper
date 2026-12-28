@@ -412,3 +412,53 @@ test('Canadian venue and listing suffix must agree', () => {
     )
   }
 })
+
+test('Canadian discovery follows the screener into TSX and Venture directory groups', async (t) => {
+  const { discoverCanada } = await import('../worker/canada')
+  const session = Math.floor(now / 86400000)
+  t.mock.method(globalThis, 'fetch', async (path: string) => {
+    const url = new URL(path)
+    if (url.pathname.includes('screener')) {
+      assert.equal(url.searchParams.get('scrIds'), 'most_actives_ca')
+      assert.equal(url.searchParams.get('start'), '200')
+      return Response.json({ finance: { result: [{ quotes: [], total: 200 }] } })
+    }
+    if (url.hostname === 'www.tsx.com')
+      return Response.json({ results: [{ symbol: 'ABC.B' }, { symbol: 'ABC.B' }, { symbol: 'BAD/!' }] })
+    const symbol = url.searchParams.get('symbols')!
+    assert.ok(['ABC-B.TO', 'ABC-B.V'].includes(symbol))
+    return Response.json({
+      spark: {
+        result: [
+          {
+            symbol,
+            response: [
+              {
+                meta: {
+                  symbol,
+                  exchangeName: symbol.endsWith('.V') ? 'VAN' : 'TOR',
+                  instrumentType: 'EQUITY',
+                  currency: 'CAD',
+                  regularMarketPrice: 102,
+                  chartPreviousClose: 100,
+                  regularMarketTime: seconds,
+                  regularMarketVolume: 100,
+                },
+              },
+            ],
+          },
+        ],
+      },
+    })
+  })
+  assert.equal((await discoverCanada(0, session)).next, 100)
+  const first = await discoverCanada(100, session)
+  assert.equal(first.next, 200)
+  assert.deepEqual(
+    first.stocks.map((r) => r.symbol),
+    ['ABC-B.TO'],
+  )
+  assert.equal((await discoverCanada(2800, session)).stocks[0].symbol, 'ABC-B.V')
+  assert.equal((await discoverCanada(5400, session)).next, null)
+  assert.equal((await discoverCanada(100, session + 1)).stocks.length, 0)
+})

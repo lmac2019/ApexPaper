@@ -10,6 +10,8 @@ const zh: Record<string, string> = {
   'Paper trade filled.': '模拟交易已成交。',
   'Confirm paper order': '确认模拟交易',
   'Cash change': '现金变动',
+  'Day change': '当日盈亏',
+  'Cost basis': '持仓成本',
   'Include only direct charges. Fund expenses are already reflected in prices.':
     '仅输入直接收取的费用。基金费用已计入价格。',
   Held: '持仓',

@@ -184,18 +184,25 @@ const ranked = nameFields.extend({
   regularMarketPreviousClose: num,
   regularMarketVolume: z.number().nonnegative(),
 })
-function rankingRow(item: unknown): RankedStock[] {
-  const parsed = ranked.safeParse(item)
+const cadRanked = ranked.extend({
+  symbol: canadianSymbol,
+  exchange: canadianExchanges,
+  currency: z.literal('CAD'),
+})
+function rankingRow(item: unknown, canadian = false): RankedStock[] {
+  const parsed = (canadian ? cadRanked : ranked).safeParse(item)
   if (!parsed.success) return []
   const q = parsed.data
+  if (canadian && !matchesCanada(q.symbol, q.exchange)) return []
+  const cdr = canadian && /\bCDR\b/i.test(display(q))
   const price = cents(q.regularMarketPrice),
     previous = cents(q.regularMarketPreviousClose)
   if (!price || !previous || price > 100000000) return []
   return [
     {
       symbol: q.symbol,
-      type: q.quoteType === 'ETF' ? 'ETF' : 'Stock',
-      name: display({ ...q, shortName: q.longName || q.shortName }),
+      type: !cdr && q.quoteType === 'ETF' ? 'ETF' : 'Stock',
+      name: cdr ? display(q) : display({ ...q, shortName: q.longName || q.shortName }),
       price,
       previous,
       volume: q.regularMarketVolume,
@@ -204,7 +211,7 @@ function rankingRow(item: unknown): RankedStock[] {
   ]
 }
 
-async function screenPage(id: string, count: number, start = 0) {
+export async function screenPage(id: string, count: number, start = 0, canadian = false) {
   const fields =
     'symbol,shortName,longName,quoteType,exchange,currency,regularMarketTime,regularMarketPrice,regularMarketPreviousClose,regularMarketVolume'
   const data = await request(
@@ -225,7 +232,7 @@ async function screenPage(id: string, count: number, start = 0) {
   })
   const { quotes, total } = schema.parse(data).finance.result[0]
   return {
-    stocks: quotes.flatMap(rankingRow),
+    stocks: quotes.flatMap((item) => rankingRow(item, canadian)),
     hasMore:
       quotes.length > 0 && (total === undefined ? quotes.length >= count : start + quotes.length < total),
   }
@@ -298,11 +305,11 @@ const popular = [
   'AMD',
   'AVGO',
 ]
-export async function marketBatch(symbols: string[]) {
+export async function marketBatch(symbols: string[], canadian = false) {
   const data = await request('/v7/finance/spark?symbols=' + symbols.join(',') + '&range=1d&interval=1d', 60)
   const schema = z.object({ spark: z.object({ result: z.array(z.unknown()) }) })
   const record = z.object({
-    symbol: ticker,
+    symbol: canadian ? canadianSymbol : ticker,
     response: z.array(z.object({ meta: z.record(z.string(), z.unknown()) })).min(1),
   })
   return schema.parse(data).spark.result.flatMap((raw) => {
@@ -310,23 +317,29 @@ export async function marketBatch(symbols: string[]) {
     if (!item.success) return []
     const meta = item.data.response[0].meta
     if (item.data.symbol !== meta.symbol || !symbols.includes(item.data.symbol)) return []
-    return rankingRow({
-      ...meta,
-      quoteType: meta.instrumentType,
-      exchange: meta.exchangeName,
-      regularMarketPreviousClose: meta.chartPreviousClose,
-    })
+    return rankingRow(
+      {
+        ...meta,
+        quoteType: meta.instrumentType,
+        exchange: meta.exchangeName,
+        regularMarketPreviousClose: meta.chartPreviousClose,
+      },
+      canadian,
+    )
   })
 }
 
 export async function mostActive(feed: Feed): Promise<RankedStock[]> {
   if (feed === 'practice') return practiceActive(Date.now())
-  const sources = await Promise.allSettled([
+  return latestListings([
     screen('most_actives', 250),
     screen('most_actives_etfs', 50),
     marketBatch(popular),
     marketBatch(bondFunds),
   ])
+}
+export async function latestListings(requests: Promise<RankedStock[]>[]) {
+  const sources = await Promise.allSettled(requests)
   const stocks = new Map<string, RankedStock>()
   for (const source of sources) {
     if (source.status === 'rejected') continue

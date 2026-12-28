@@ -4,9 +4,9 @@
 
 ## Resume here
 
-**2026-12-28 UTC · M33 reconstruction, first milestone on `rebuild/m33`.** The user chose reconstruction. Rebuilt GoSmart settlement and prior-day Bank of Canada rates in cad.ts and worker/fx.ts, venue validation and trading in worker/cad.ts and worker/market.ts, plus independent favorites, account controls and comparison charts in src/Cad.tsx and src/Chart.tsx. See [fee model](docs/GOSMART.md). Local 28 tests, build, Worker dry run and 360px Playwright CAD review passed with fixture quotes. Read-only comparison matched all ten migration names and 36 application schema objects. No live changes.
+**2026-12-28 UTC · M33 reconstruction, second milestone on `rebuild/m33`.** Rebuilt full CAD history and cost basis from cash movements, realized and daily returns, account navigation, Analyze, Canadian discovery, portfolio and order reviews. See cad.ts, worker/canada.ts, src/Cad.tsx and [GoSmart](docs/GOSMART.md). Local unit tests and two targeted mobile/navigation browser tests passed with fixture data. Build and Worker dry run passed. No deployment. Live Canadian listing completeness and quote freshness still need a market-session check.
 
-**Next:** Rebuild the archived CAD portfolio response from fills with converted basis, then connect Analyze, portfolio and history to the selected account. The current CAD desk shows only the latest 50 markers. See [remaining work](PLAN.md). Keep automated deployment off until parity.
+**Next:** Restore the pinned Total chart with portfolio history and trade markers, homepage lists and sorting, and check account-wide polling. Keep automated deployment off until verified. Previous milestone ed17a4e restored FX settlement, watchlists and Canadian chart comparisons. Read-only checks matched all ten migration names and 36 schema objects. The compiled reference remains on recovery/m33.
 
 **2026-12-28 UTC · CI and recovery.** GitHub Actions is active on main and PRs. Local actionlint, 25 unit/integration tests, build, Worker dry run and 21 Chromium tests passed. See [activation steps](docs/DEPLOY.md). The GitHub integration cannot manage Actions secrets or variables (403). Leave automatic deployment off pending recovery. No production changes.
 

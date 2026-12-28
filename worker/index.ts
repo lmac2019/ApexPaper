@@ -1,3 +1,5 @@
+import { canadianSources, discoverCanada } from './canada'
+import { canadianSymbol, latestListings } from './market'
 import { cadRoutes } from './cad'
 import { issuerFacts } from './facts'
 import { rates } from './rates'
@@ -133,6 +135,22 @@ app.use('*', async (c, next) => {
   return next()
 })
 
+app.get('/cad/active', () => marketResult(() => latestListings(canadianSources())))
+app.get('/cad/discover', (c) => {
+  const page = z.coerce.number().int().min(0).max(5499).parse(c.req.query('page'))
+  const session = z.coerce.number().int().positive().parse(c.req.query('session'))
+  return marketResult(() => discoverCanada(page, session))
+})
+app.get('/cad/performance', (c) => {
+  const symbols = z.array(canadianSymbol).min(1).max(batchSize).parse(c.req.query('symbols')?.split(','))
+  const asOf = z.coerce
+    .number()
+    .int()
+    .positive()
+    .max(Date.now() + 60000)
+    .parse(c.req.query('asOf'))
+  return marketResult(() => performanceHistory('market', symbols, asOf))
+})
 app.route('/cad', cadRoutes())
 app.route('/replays', replays)
 app.route('/orders', orders)

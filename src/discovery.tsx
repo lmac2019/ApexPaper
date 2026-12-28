@@ -12,16 +12,17 @@ export function withIndexFundsFirst(stocks: RankedStock[]) {
 
 export const volume = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
 
-type ListingPage = { stocks: RankedStock[]; more: boolean; moreStocks: boolean }
+type ListingPage = { next?: number | null; stocks: RankedStock[]; more: boolean; moreStocks: boolean }
 export type Paging = { load: () => void; loading: boolean; error: boolean; moreStocks: boolean }
-export function useListings(first: RankedStock[], market: boolean) {
+export function useListings(first: RankedStock[], market: boolean, canadian = false) {
   const session = Math.floor((first[0]?.time ?? 0) / 86400000)
   const pages = useInfiniteQuery({
-    queryKey: ['discover', session],
+    queryKey: ['discover', session, canadian],
     enabled: false,
     initialPageParam: 0,
-    queryFn: ({ pageParam }) => api<ListingPage>('discover?session=' + session + '&page=' + pageParam),
-    getNextPageParam: (last, all) => (last.more ? all.length : undefined),
+    queryFn: ({ pageParam }) =>
+      api<ListingPage>((canadian ? 'cad/' : '') + 'discover?session=' + session + '&page=' + pageParam),
+    getNextPageParam: (last, all) => (last.more ? (last.next ?? all.length) : undefined),
     staleTime: 60000,
   })
   if (!market || !session) return { stocks: first, paging: undefined }

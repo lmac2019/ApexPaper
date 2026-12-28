@@ -151,3 +151,45 @@ test('FX uses completed days and skips US holidays for the previous session', ()
   assert.equal(priorRate(rates, Date.parse('2027-01-05')), null)
   assert.throws(() => sessionRates(new Map(), Date.now()))
 })
+
+test('CAD basis, partial disposal, realized returns and session changes use actual cash', async () => {
+  const { cadLedger, cadDayChange, cadStart } = await import('../cad')
+  const time = Date.parse('2026-12-24T15:00Z')
+  const base = {
+    id: 1,
+    symbol: 'AAPL',
+    quantity: 10,
+    price: 10000,
+    cash: cadStart - 142300,
+    created: time,
+    quoteTime: time,
+    fee: 2300,
+    requestId: 'a',
+  }
+  const sale = { ...base, id: 2, quantity: -4, cash: base.cash + 60000, quoteTime: time + 86400000 }
+  const b = cadLedger([base, sale], [])
+  assert.deepEqual(b.holdings, [{ symbol: 'AAPL', shares: 6, basis: 85380 }])
+  assert.equal(b.history[0].realized, 3080)
+  const prices = new Map([
+    [
+      'AAPL',
+      {
+        symbol: 'AAPL',
+        time: sale.quoteTime,
+        previous: 10000,
+        fx: { previous: 14000, rate: 15000 },
+      } as Quote,
+    ],
+  ])
+  assert.equal(cadDayChange(b, prices, b.cash + 90000), 10000)
+  const closed = cadLedger([base, { ...sale, quantity: -10, cash: base.cash + 150000 }], [])
+  assert.deepEqual(closed.holdings, [])
+  assert.equal(cadDayChange(closed, prices, closed.cash), 10000)
+  assert.equal(
+    cadLedger(
+      Array.from({ length: 60 }, (_, i) => ({ ...base, id: i + 1, cash: cadStart - 142300 * (i + 1) })),
+      [],
+    ).history.length,
+    60,
+  )
+})

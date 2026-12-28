@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Env } from './auth'
 import { canadianSymbol, ticker, matchesCanada, quote as marketQuote, search } from './market'
-import { cadStart, settleUsd, usListing, type CadFill, type CadBook } from '../cad'
+import { cadLedger, settleUsd, usListing, type CadFill, type CadBook } from '../cad'
 import { fxTable, sessionRates } from './fx'
 
 import { periods, type Period } from '../shared'
@@ -21,20 +21,11 @@ async function readQuote(symbol: string, fresh = false, period: Period = '1D') {
   return quote
 }
 async function book(db: D1Database, owner: string): Promise<CadBook | null> {
-  const [account, history, positions, favorites] = await db.batch([
+  const [account, history, favorites] = await db.batch([
+    db.prepare('SELECT 1 FROM cad_accounts WHERE owner=?').bind(owner),
     db
       .prepare(
-        'SELECT opened, IFNULL((SELECT SUM(fee) FROM cad_fills WHERE owner=?),0) fees FROM cad_accounts WHERE owner=?',
-      )
-      .bind(owner, owner),
-    db
-      .prepare(
-        'SELECT id,requestId,quoteTime,symbol,quantity,price,fee,cash,created FROM cad_fills WHERE owner=? ORDER BY id DESC LIMIT 50',
-      )
-      .bind(owner),
-    db
-      .prepare(
-        'SELECT symbol,SUM(quantity) shares FROM cad_fills WHERE owner=? GROUP BY symbol HAVING SUM(quantity)>0',
+        'SELECT id,requestId,quoteTime,symbol,quantity,price,fee,cash,created FROM cad_fills WHERE owner=? ORDER BY id',
       )
       .bind(owner),
     db
@@ -44,15 +35,10 @@ async function book(db: D1Database, owner: string): Promise<CadBook | null> {
       .bind(owner),
   ])
   if (!account.results.length) return null
-  const fills = history.results as CadFill[]
-  return {
-    cash: fills[0]?.cash ?? cadStart,
-    version: fills[0]?.id ?? 0,
-    fees: Number((account.results[0] as { fees: number }).fees),
-    holdings: positions.results as CadBook['holdings'],
-    history: fills,
-    favorites: (favorites.results as { symbol: string }[]).map((row) => row.symbol.replace(/^USD:/, '')),
-  }
+  return cadLedger(
+    history.results as CadFill[],
+    (favorites.results as { symbol: string }[]).map((row) => row.symbol.replace(/^USD:/, '')),
+  )
 }
 const listing = z.union([canadianSymbol, ticker])
 const order = z

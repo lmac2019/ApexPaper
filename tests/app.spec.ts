@@ -806,3 +806,103 @@ test('CAD account opens once and reviews Canadian and US fees on mobile', async 
   expect((await (await page.request.get('/api/portfolio?feed=market')).json()).favorites).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
 })
+
+test('CAD navigation keeps Analyze, order reviews, history and portfolio separate from USD', async ({
+  page,
+}) => {
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const time = Date.now() - 10000
+  const row = {
+    symbol: 'RY.TO',
+    name: 'Royal Bank',
+    type: 'Stock',
+    price: 11000,
+    previous: 10500,
+    time,
+    volume: 100,
+  }
+  const book = {
+    cash: 9990000,
+    fees: 0,
+    version: 1,
+    favorites: [],
+    holdings: [{ symbol: 'RY.TO', shares: 1, basis: 10000 }],
+    history: [
+      {
+        ...row,
+        id: 1,
+        requestId: 'fill',
+        quantity: 1,
+        created: time,
+        quoteTime: time,
+        settled: 10000,
+        price: 10000,
+        fee: 0,
+        cash: 9990000,
+      },
+    ],
+  }
+  await page.route('**/api/cad', (route) => route.fulfill({ json: { account: book } }))
+  await page.route('**/api/cad/active', (route) =>
+    route.fulfill({ json: [row, { ...row, symbol: 'ZAG.TO', name: 'Aggregate bond ETF', type: 'ETF' }] }),
+  )
+  await page.route('**/api/cad/discover?*', (route) =>
+    route.fulfill({ json: { stocks: [], more: false, moreStocks: false } }),
+  )
+  await page.route('**/api/cad/performance?*', (route) =>
+    route.fulfill({
+      json: ['ZAG.TO', 'RY.TO'].map((symbol) => ({
+        symbol,
+        month: [9900],
+        annual: [9900],
+        year: 9000,
+        week: 10000,
+      })),
+    }),
+  )
+  await page.route('**/api/cad/quote?*', (route) =>
+    route.fulfill({
+      json: {
+        ...row,
+        symbol: new URL(route.request().url()).searchParams.get('symbol'),
+        currency: 'CAD',
+        exchange: 'TOR',
+        eligible: true,
+        open: 10500,
+        low: 10500,
+        high: 11000,
+        points: [
+          { time: time - 60000, price: 10500 },
+          { time, price: 11000 },
+        ],
+      },
+    }),
+  )
+  await register(page, randomUUID() + '@example.com')
+  await button('GoSmart · CAD').click()
+  await button('Analyze').click()
+  await expect(page).toHaveURL(/#cad\/analyze$/)
+  await expect(page.locator('.performance')).toContainText('C$110.00')
+  await button('Bonds').click()
+  await button('Buy ZAG.TO').click()
+  await button('Review order').click()
+  await expect(page.locator('dialog')).toContainText('Buy 1 ZAG.TO')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await button('Portfolio').click()
+  await expect(page.locator('.cadPosition')).toContainText('C$10.00')
+  await expect(page.locator('.cadStats')).toContainText('C$100,010.00')
+  await button('Sell RY.TO').click()
+  await button('Review order').click()
+  await expect(page.locator('dialog')).toContainText('Sell 1 RY.TO')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await page.locator('.cad .spread .link').click()
+  await expect(page).toHaveURL(/#cad\/history$/)
+  await page.reload()
+  await page.locator('.cadFill').click()
+  await expect(page.locator('.buy-marker')).toHaveCount(1)
+  await button('Practice · USD').click()
+  await expect(page.locator('.cad')).toHaveCount(0)
+  await expect(page.locator('.summary')).toContainText('$100,000.00')
+})

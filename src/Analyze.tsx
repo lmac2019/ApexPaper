@@ -17,12 +17,14 @@ import {
 import { api, quoteOptions } from './api'
 import { type Paging, indexNames, MoreRows, Spark, volume, withIndexFundsFirst } from './discovery'
 import { NextOpen, description, useCancelOrder } from './Orders'
+import { canadianBonds } from '../cad'
 import { Trade } from './Trade'
 import { Mark, Modal, Save } from './ui'
 import './analyze.css'
 
 type Props = {
   feed: Feed
+  cadTrade?: (symbol: string, side: Side) => void
   paging?: Paging
   stocks: RankedStock[]
   refreshing: boolean
@@ -59,7 +61,7 @@ const types = ['All', 'Stocks', 'ETFs', 'Bonds'] as const
 
 // Stable batches mean filtering or sorting doesn't discard already loaded history.
 // Only the batches needed for visible rows (or a full return sort) are requested.
-function useHistories(feed: Feed, stocks: RankedStock[], needed: RankedStock[]) {
+function useHistories(feed: Feed, stocks: RankedStock[], needed: RankedStock[], canadian = false) {
   const wanted = new Set(needed.map((s) => s.symbol))
   const time = stocks[0]?.time ?? 0
   const asOf = feed === 'practice' ? time : Math.floor(time / 86400000) * 86400000
@@ -72,9 +74,13 @@ function useHistories(feed: Feed, stocks: RankedStock[], needed: RankedStock[]) 
     queries: groups.map((group) => {
       const symbols = group.sort().join(',')
       return {
-        queryKey: ['performance', feed, asOf, symbols],
+        queryKey: ['performance', canadian ? 'cad' : feed, asOf, symbols],
         queryFn: () =>
-          api<PriceHistory[]>('performance?' + new URLSearchParams({ feed, asOf: String(asOf), symbols })),
+          api<PriceHistory[]>(
+            (canadian ? 'cad/' : '') +
+              'performance?' +
+              new URLSearchParams({ feed, asOf: String(asOf), symbols }),
+          ),
         staleTime: 600000,
       }
     }),
@@ -191,7 +197,7 @@ export function Analyze(props: Props) {
         <button
           className={side === 'Buy' ? 'browse-buy' : 'browse-buy browse-sell'}
           aria-label={tr(side) + ' ' + id}
-          onClick={() => setTicket({ symbol: id, side })}
+          onClick={() => (props.cadTrade ? props.cadTrade(id, side) : setTicket({ symbol: id, side }))}
         >
           {tr(side)}
         </button>
@@ -216,16 +222,19 @@ export function Analyze(props: Props) {
   const term = filter.trim().toLowerCase()
   const matches = ranked.filter(
     (s) =>
-      (type === 'All' || type === s.type + 's' || (type === 'Bonds' && bondFunds.includes(s.symbol))) &&
+      (type === 'All' ||
+        type === s.type + 's' ||
+        (type === 'Bonds' && (props.cadTrade ? canadianBonds : bondFunds).includes(s.symbol))) &&
       [s.name, s.symbol, indexNames[s.symbol]].some((text) => text?.toLowerCase().includes(term)),
   )
-  const bondView = type === 'Bonds' && feed === 'market'
+  const bondView = !props.cadTrade && type === 'Bonds' && feed === 'market'
   const historical = sort?.column === 'week' || sort?.column === 'year'
   const ordered = sort && !historical ? sorted(matches, sort) : matches
   const { history, waiting, errors } = useHistories(
     feed,
     ranked,
     bondView ? [] : historical ? matches : ordered.slice(0, limit),
+    !!props.cadTrade,
   )
   const sorting = historical && waiting.size > 0
   const rows = (historical && !sorting ? sorted(matches, sort, history) : ordered).slice(0, limit)
@@ -411,7 +420,10 @@ export function Analyze(props: Props) {
                           </button>
                         </div>
                       </td>
-                      <td>{usd(price)}</td>
+                      <td>
+                        {props.cadTrade ? 'C' : ''}
+                        {usd(price)}
+                      </td>
                       {periods.map((key) => {
                         const v = value(stock, key, prices)
                         return (
