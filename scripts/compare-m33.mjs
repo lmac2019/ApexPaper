@@ -166,6 +166,19 @@ async function inspect(mf, cookie, archived) {
           console.log(id + ' stock and Total controls and balance match')
         }
         assert.equal(stock.overflow || total.overflow, false)
+        const nav = (name) =>
+          page.locator('nav button').filter({ hasText: name }).first().click({ timeout: 8000 })
+        await nav('Portfolio')
+        await page.locator('.totalChart,.equity').first().waitFor({ state: 'attached', timeout: 8000 })
+        await page
+          .getByRole('button', { name: account === 'cad' ? 'Sell RY.TO' : 'Sell AAPL', exact: true })
+          .first()
+          .waitFor({ state: 'attached', timeout: 8000 })
+        await nav('Rankings')
+        await page
+          .getByText(account === 'cad' ? 'Private CAD account' : 'Market performance', { exact: true })
+          .first()
+          .waitFor({ state: 'attached', timeout: 8000 })
       }
       assert.deepEqual(errors, [])
       await page.close()

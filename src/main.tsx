@@ -259,6 +259,20 @@ function Dashboard({ profile }: { profile: Profile }) {
         : tr('Practice account · Simulated prices'),
     )
   }
+  const totalChart = (
+    <TotalChart
+      account={feed}
+      ledger={data}
+      value={complete ? value : null}
+      daily={daily}
+      auto={auto}
+      toggle={toggleAuto}
+      refresh={() => {
+        void portfolio.refetch()
+        prices.forEach((r) => void r.refetch())
+      }}
+    />
+  )
   const label = feed === 'market' ? tr('Market data') : tr('Practice')
   return (
     <>
@@ -345,6 +359,14 @@ function Dashboard({ profile }: { profile: Profile }) {
             owner={user?.id}
             login={() => open(true)}
           />
+        ) : page === 'Rankings' && cadSelected ? (
+          <section className="card empty">
+            <h2>{tr('Private CAD account')}</h2>
+            <p>{tr('Rankings use your USD Market account only.')}</p>
+            <button className="link" onClick={() => open(true)}>
+              {tr('Switch account')}
+            </button>
+          </section>
         ) : page === 'Rankings' ? (
           <Rankings published={profile.published} settings={() => open(true)} />
         ) : page === 'Replay' ? (
@@ -438,7 +460,6 @@ function Dashboard({ profile }: { profile: Profile }) {
                   onTotal={() => {
                     if (!user) return open(true)
                     setTotal(true)
-                    setPeriod('1M')
                     window.scrollTo({ top: 0 })
                   }}
                   key={feed}
@@ -458,24 +479,7 @@ function Dashboard({ profile }: { profile: Profile }) {
                   save={save}
                 />
                 {showTotal ? (
-                  <TotalChart
-                    account={feed}
-                    ledger={data}
-                    value={complete ? value : null}
-                    daily={daily}
-                    period={period}
-                    setPeriod={setPeriod}
-                    selected={selected}
-                    toggleComparison={(s) =>
-                      setSelected((prev) => (prev.includes(s) ? prev.filter((v) => v !== s) : [...prev, s]))
-                    }
-                    auto={auto}
-                    toggle={toggleAuto}
-                    refresh={() => {
-                      void portfolio.refetch()
-                      prices.forEach((r) => void r.refetch())
-                    }}
-                  />
+                  totalChart
                 ) : stock.data ? (
                   <Chart
                     key={'chart-' + feed + symbol}
@@ -541,6 +545,7 @@ function Dashboard({ profile }: { profile: Profile }) {
                 )}
               </div>
             ) : null}
+            {page === 'Portfolio' && user && totalChart}
             {!analyzing && user && feed === 'market' && (
               <Orders
                 orders={data.orders ?? []}

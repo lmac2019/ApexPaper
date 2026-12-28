@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Chart } from './Chart'
 import { useText } from './i18n'
 import { useSeries } from './series'
@@ -10,10 +11,6 @@ export function TotalChart({
   ledger,
   value,
   daily,
-  period,
-  setPeriod,
-  selected,
-  toggleComparison,
   auto,
   toggle,
   refresh,
@@ -22,15 +19,15 @@ export function TotalChart({
   ledger: Ledger
   value: number | null
   daily: number | null
-  period: Period
-  setPeriod: (p: Period) => void
-  selected: string[]
-  toggleComparison: (s: string) => void
   auto: boolean
   toggle: () => void
   refresh: () => void
 }) {
   const tr = useText()
+  const [period, setPeriod] = useState<Period>('1M')
+  const [selected, setSelected] = useState<string[]>([])
+  const toggleComparison = (id: string) =>
+    setSelected((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]))
   const end = Date.now()
   const days = { '1D': 1, '1W': 7, '1M': 31, '3M': 93, '1Y': 366, '5Y': 1827, All: Infinity }
   const earliest = period === '1D' && account !== 'practice' ? 0 : end - days[period] * 86400000

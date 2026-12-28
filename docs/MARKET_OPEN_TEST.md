@@ -65,13 +65,15 @@ Age measures time from the reported trade to receipt, including cache and transp
 
 ## Results and decision
 
-Weekend preflight on December 26, 2026 succeeded. All five hosted quotes returned closed with zero request errors. Regular-session measurements are pending.
+Weekend preflight on December 26, 2026 succeeded. All five hosted quotes returned closed with zero request errors. On December 28 the deployed API was sampled at 14:26 UTC and every 15 seconds from 14:30:00 through 14:31:00 UTC. This was a one-minute read-only opening check, using curl and the five symbols above. All five were closed and ineligible before the bell. Of 25 opening requests, seven returned HTTP 503, two SPY quotes were stale and ineligible, and 16 were eligible. NVDA was first eligible at 14:30:15 and all five were eligible by 14:30:30. At 14:31:00 the reported trade ages were SPY 35.21s, QQQ 53.31s, AAPL 58.17s, NVDA 51.19s and MINT 40.17s. Treat polling as delayed. A separate direct Yahoo request returned HTTP 429. That does not establish why the Worker returned 503. No trading or configuration changes were made.
+
+The full ten-minute window, browser switching, midday and close samples and stream comparison remain open.
 
 Copy one row per symbol, window and provider. Use UTC timestamps and record missing data as unavailable.
 
 | Window / symbol / feed | First eligible UTC | Samples / errors | Age median / p95 (s) | HTTP p95 (ms) | Repeats / regressions | States and UI observations |
 | --- | --- | --- | --- | --- | --- | --- |
-| Opening run pending | — | — | — | — | — | — |
+| Full opening run pending | — | — | — | — | — | — |
 
 - **Investigate first** if any closed or stale quote is eligible, the chart displays the wrong symbol, timestamps regress, or all requests fail. Check the provider timestamp and Worker cache before changing refresh frequency.
 - **Consider a pilot** only if a candidate consistently lowers p95 trade age for liquid controls, meets ongoing free and no-card constraints, and permits the intended use. Target p95 below two seconds from server receipt to display in the pilot. Keep the current execution path separate.

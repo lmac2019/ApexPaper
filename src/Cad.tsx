@@ -222,6 +222,26 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
     say('')
     setShares('1')
   }
+  const totalChart = (
+    <TotalChart
+      account="cad"
+      ledger={{
+        trades: b.history.map((f) => ({
+          ...f,
+          side: f.quantity > 0 ? 'Buy' : 'Sell',
+          shares: Math.abs(f.quantity),
+        })),
+      }}
+      value={total}
+      daily={daily}
+      auto={auto}
+      toggle={toggleAuto}
+      refresh={() => {
+        marks.forEach((r) => void r.refetch())
+        void client.invalidateQueries({ queryKey: ['cad', owner] })
+      }}
+    />
+  )
   const ticket = (
     <>
       {' '}
@@ -414,6 +434,7 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
       )}
       {page === 'Portfolio' && (
         <>
+          {totalChart}
           {holdings}
           <FxCosts />
           {history}
@@ -430,7 +451,6 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
               total={total}
               onTotal={() => {
                 setTotal(true)
-                setPeriod('1M')
                 window.scrollTo({ top: 0 })
               }}
               {...listings}
@@ -449,30 +469,7 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
               }
             />
             {showTotal ? (
-              <TotalChart
-                account="cad"
-                ledger={{
-                  trades: b.history.map((f) => ({
-                    ...f,
-                    side: f.quantity > 0 ? 'Buy' : 'Sell',
-                    shares: Math.abs(f.quantity),
-                  })),
-                }}
-                value={total}
-                daily={daily}
-                period={period}
-                setPeriod={setPeriod}
-                selected={selected}
-                toggleComparison={(s) =>
-                  setSelected((prev) => (prev.includes(s) ? prev.filter((v) => v !== s) : [...prev, s]))
-                }
-                auto={auto}
-                toggle={toggleAuto}
-                refresh={() => {
-                  marks.forEach((r) => void r.refetch())
-                  void client.invalidateQueries({ queryKey: ['cad', owner] })
-                }}
-              />
+              totalChart
             ) : q?.points?.length ? (
               <Chart
                 key={symbol}

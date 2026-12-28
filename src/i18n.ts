@@ -26,6 +26,9 @@ const zh: Record<string, string> = {
   'Symbol A–Z': '代码 A–Z',
   'Portfolio value over time': '投资组合价值走势',
   'Your value history starts with your first trade.': '首次交易后将显示资产走势。',
+  'Private CAD account': '私人加元账户',
+  'Rankings use your USD Market account only.': '排行榜仅使用美元市场账户。',
+  'Switch account': '切换账户',
   Open: '开市',
   'No holdings yet.': '暂无持仓。',
   'No matching companies.': '没有匹配的公司。',
@@ -55,7 +58,8 @@ const zh: Record<string, string> = {
   'USD/CAD rate unavailable. Try again later.': '暂无美元兑加元汇率，请稍后再试。',
   'Market closed, quote stale or price or FX changed. Review again.':
     '市场已关闭、报价过期或价格及汇率有变，请重新确认。',
-  'Only supported Canadian stocks and ETFs priced in CAD are tradable.': '仅支持以加元交易的加拿大股票和 ETF。',
+  'Only supported Canadian stocks and ETFs priced in CAD are tradable.':
+    '仅支持以加元交易的加拿大股票和 ETF。',
   'Open paper account': '开设模拟账户',
   'Starting cash': '初始现金',
   'CAD simulator': '加元模拟账户',
