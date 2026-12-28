@@ -95,15 +95,20 @@ test('reinvestment consent persists privately in the Market wallet', async ({ re
   const toggle = (enabled: boolean, feed = 'market') =>
     request.post('/api/reinvest?feed=' + feed, { headers, data: { enabled } })
   expect((await toggle(true)).status()).toBe(401)
-  const signup = await request.post('/api/auth/sign-up/email', {
-    headers,
-    data: {
-      email: crypto.randomUUID() + '@example.com',
-      password: crypto.randomUUID(),
-      name: 'Local Tester',
-    },
-  })
-  expect(signup.ok()).toBe(true)
+  const data = {
+    email: crypto.randomUUID() + '@example.com',
+    password: crypto.randomUUID(),
+    name: 'Local Tester',
+  }
+  const register = () => request.post('/api/auth/sign-up/email', { headers, data })
+  let signup = await register()
+  if (signup.status() === 429) {
+    // The browser suite shares one IP and Better Auth's signup window.
+    const waitSeconds = Number(signup.headers()['retry-after'] || 10)
+    await new Promise((resolve) => setTimeout(resolve, (waitSeconds + 1) * 1000))
+    signup = await register()
+  }
+  expect(signup.ok(), `Signup returned HTTP ${signup.status()}`).toBe(true)
   const wallet = async (feed = 'market') => (await request.get('/api/portfolio?feed=' + feed)).json()
   expect((await wallet()).reinvest).toBe(false)
   expect((await toggle(true, 'practice')).status()).toBe(400)
