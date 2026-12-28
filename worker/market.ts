@@ -133,7 +133,7 @@ export function parseQuote(
             : 'open'
   const reason = {
     unsupported: canadian
-      ? 'Only supported Canadian stocks and ETFs in CAD are tradable.'
+      ? 'Only supported Canadian stocks and ETFs priced in CAD are tradable.'
       : 'Only supported US stocks and ETFs are tradable.',
     unavailable: 'Market hours unavailable. Refresh before trading.',
     closed: 'Market closed. Queue for the next regular session.',
@@ -223,7 +223,7 @@ export async function screenPage(id: string, count: number, start = 0, canadian 
       start +
       '&fields=' +
       fields,
-    60,
+    15,
   )
   const schema = z.object({
     finance: z.object({

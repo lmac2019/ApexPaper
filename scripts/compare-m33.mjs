@@ -12,10 +12,15 @@ const reference = (file) =>
     encoding: 'utf8',
   })
 const now = Math.floor(Date.now() / 1000) * 1000,
-  sec = now / 1000
+  day = 86400000
+const bell = Date.UTC(2026, 5, 22, 15, 0)
+let seconds = now / 1000
+const pendingId = randomUUID(),
+  fundId = randomUUID()
 const origin = 'http://localhost:3100'
 let closed = false
 function provider(req) {
+  const sec = seconds
   const url = new URL(req.url)
   if (url.hostname === 'www.bankofcanada.ca')
     return Response.json({
@@ -35,14 +40,17 @@ function provider(req) {
               exchangeName: canadian ? 'TOR' : 'NMS',
               shortName: symbol,
               currency: canadian ? 'CAD' : 'USD',
-              instrumentType: 'EQUITY',
+              instrumentType: symbol === 'BND' ? 'ETF' : 'EQUITY',
               regularMarketPrice: 100,
               regularMarketTime: sec - 8,
               chartPreviousClose: 98,
               regularMarketVolume: 8000,
               currentTradingPeriod: { regular: { start: sec - 12600, end: sec + (closed ? -60 : 10800) } },
             },
-            timestamp: [sec - 600, sec - 8],
+            ...(symbol === 'BND'
+              ? { events: { dividends: { sample: { date: sec - 8 * 86400, amount: 1.5 } } } }
+              : {}),
+            timestamp: [symbol === 'BND' ? sec - 8 * 86400 : sec - 600, sec - 8],
             indicators: { quote: [{ close: [99, 100] }] },
           },
         ],
@@ -59,6 +67,8 @@ const orderId = randomUUID(),
   cadId = randomUUID(),
   usId = randomUUID(),
   sellId = randomUUID()
+const replayId = randomUUID(),
+  historyId = randomUUID()
 const snapshots = new Map()
 const queued = [randomUUID(), randomUUID(), randomUUID()]
 async function inspect(mf, cookie, archived) {
@@ -167,8 +177,24 @@ async function inspect(mf, cookie, archived) {
 async function run(script, archived = false) {
   const mf = new Miniflare(
     convertV4MiniflareOptions({
-      modules: true,
-      script: 'Date.now=()=>' + now + ';\n' + script,
+      // The test-only entry point can call the real scheduled handler at a
+      // fixed market-open instant without exposing a route in either build.
+      modules: [
+        {
+          type: 'ESModule',
+          path: 'fixture.mjs',
+          contents: `
+          import app from './app.mjs'
+          Date.now=()=>${now}
+          export default {async fetch(request,env,ctx){
+            if(new URL(request.url).pathname!=='/tick')return app.fetch(request,env,ctx)
+            Date.now=()=>${bell}
+            try {await app.scheduled({},env,ctx);return new Response('ok')}
+            finally{Date.now=()=>${now}}
+          }}`,
+        },
+        { type: 'ESModule', path: 'app.mjs', contents: script },
+      ],
       compatibilityDate: '2026-04-01',
       compatibilityFlags: ['nodejs_compat'],
       d1Databases: ['DB'],
@@ -177,6 +203,7 @@ async function run(script, archived = false) {
     }),
   )
   try {
+    seconds = now / 1000
     const db = await mf.getD1Database('DB')
     for (const file of migrationFiles)
       await db.batch(
@@ -219,10 +246,51 @@ async function run(script, archived = false) {
     await check('portfolio?feed=practice')
     await check('portfolio?feed=market')
     await check('replays')
+    const bars = [
+      { time: Date.UTC(2025, 0, 2), price: 9000, benchmark: 10000 },
+      { time: Date.UTC(2025, 0, 3), price: 10000, benchmark: 11000 },
+    ]
+    await db
+      .prepare(
+        "INSERT INTO replay_sessions(id,owner,symbol,start,created,bars) SELECT ?,id,'AAPL','2025-01-02',?,? FROM user",
+      )
+      .bind(replayId, now, JSON.stringify(bars))
+      .run()
+    const replay = 'replays/' + replayId
+    await check(replay)
+    await check(replay, { cursor: 0, order: { side: 'Buy', shares: 10, requestId: orderId } }, 201)
+    await check(replay, { cursor: 1 })
+    await check(replay, { cursor: 1, order: { side: 'Sell', shares: 4, requestId: saleId } }, 201)
+    await check(replay, { cursor: 0, order: { side: 'Sell', shares: 1, requestId: cadId } }, 409)
     await check('rankings')
     await check('profile', { language: 'zh-CN', name: 'Private', published: false })
     await check('profile', { language: 'en', name: 'Public', published: true }, 400)
+    await check('order?feed=market', { ...order, estimate: 10000 }, 201)
+    await check('order?feed=market', { ...order, estimate: 10000, requestId: saleId, side: 'Sell' }, 201)
+    await check('profile', {
+      language: 'en',
+      name: 'Fixture',
+      published: true,
+      shareHistory: true,
+      shareResults: true,
+      shareValue: true,
+    })
+    // Normalize only randomly generated public identifiers across the fixtures.
+    const [published] = await check('rankings')
+    assert.ok(published.historyKey)
+    await db
+      .prepare('UPDATE profile_settings SET historyKey=? WHERE historyKey=?')
+      .bind(historyId, published.historyKey)
+      .run()
+    published.historyKey = historyId
+    const link = 'rankings/' + historyId + '/trades'
+    const history = await check(link)
+    assert.equal(history.trades.length, 2)
+    assert.equal(history.trades[0].realized, 0)
+    assert.ok(history.trades.every((t) => !('shares' in t)))
     await check('profile', { language: 'en', name: 'Fixture', published: false })
+    assert.equal((await check(link)).trades.length, 0)
+    await check('rankings')
     await check('reinvest?feed=practice', { enabled: true }, 400)
     await check('reinvest?feed=market', { enabled: true })
     closed = true
@@ -263,6 +331,38 @@ async function run(script, archived = false) {
     await check('cad/portfolio')
     await check('portfolio?feed=market')
     if (process.argv.includes('--browser')) await inspect(mf, cookie, archived)
+    closed = true
+    await check(
+      'orders',
+      { id: pendingId, symbol: 'AAPL', side: 'Buy', shares: 3, condition: { kind: 'open' } },
+      201,
+    )
+    closed = false
+    await db
+      .prepare('UPDATE market_orders SET created=? WHERE id=?')
+      .bind(bell - day, pendingId)
+      .run()
+    await db
+      .prepare('UPDATE income_start SET started=?')
+      .bind(bell - 30 * day)
+      .run()
+    await db
+      .prepare(
+        "INSERT INTO trades(owner,feed,requestId,symbol,side,shares,price,quoteTime,created) SELECT id,'market',?,'BND','Buy',100,10000,?,? FROM user",
+      )
+      .bind(fundId, bell - 10 * day, bell - 10 * day)
+      .run()
+    seconds = bell / 1000
+    for (let round = 0; round < 2; round++) {
+      const response = await mf.dispatchFetch(origin + '/tick')
+      assert.equal(await response.text(), 'ok')
+      const state = await check('portfolio?feed=market')
+      assert.equal(state.orders.find((o) => o.id === pendingId).status, 'filled')
+      assert.equal(state.trades.filter((t) => t.requestId === 'order-' + pendingId).length, 1)
+      assert.equal(state.income.length, 1)
+      assert.equal(state.income[0].amount, 15000)
+      assert.equal(state.income[0].reinvested, 10000)
+    }
     return results
   } finally {
     await mf.dispose()

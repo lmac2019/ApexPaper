@@ -20,7 +20,12 @@ The comparison runs two Miniflare instances with separate disposable D1 database
 
 ## Evidence and remaining checks
 
-- 56 responses matched, including signed-out access, Practice periods, legacy history requests, isolation, replay list, profile validation, rankings with no public profiles, reinvestment, queue and conditional order creation and cancellation, GoSmart opening, duplicate and stale reviews, USD conversion, CAD settlement, partial sale and rejection while closed.
+- 71 responses matched, including signed-out access, Practice periods, legacy history requests, isolation, Replay buys, sales and cursor boundaries, profile validation, public history consent and revocation, reinvestment, queue and conditional order creation and cancellation, GoSmart opening, duplicate and stale reviews, USD conversion, CAD settlement, partial sale and rejection while closed. Two simulated scheduler runs verified one queue fill and one ETF distribution with whole-share reinvestment.
 - At 360px and 1440px, Practice and CAD matched for the header search, stock and Total range options, sorting choices and displayed balance. Neither page overflowed horizontally. The check reads the rendered controls. It does not compare every pixel or exercise every navigation path.
 - Remaining differences include the account switcher layout, GoSmart ticket and holdings presentation and the placement of the FX calculator. The rebuilt client reads an expanded CAD ledger while archived clients can still request the portfolio endpoint. Compare long account histories and private data boundaries before release.
-- Still verify market-open quote freshness, the Canadian listing directory, FX holidays, benchmark values over multiple sessions, scheduler fills, dividend credits, Replay playback and consented public history on both versions. Use disposable local accounts for all write paths. Check production metadata and the current version again before considering deployment.
+- Still verify market-open quote freshness, the Canadian listing directory, FX holidays, benchmark values over multiple sessions, live scheduler timing, provider dividend events, Replay playback controls and multi-user consented history on both versions. Use disposable local accounts for all write paths. Check production metadata and the current version again before considering deployment.
+
+
+The rebuild branch workflow now runs the comparison before the full browser suite. GitHub run [52314592398](https://github.com/lmac2019/ApexPaper/actions/runs/52314592398) passed 39 unit and integration tests and 23 browser tests before that workflow change.
+
+A read-only production sample on 2026-12-28 around 14:25 UTC returned 410 Canadian and 183 US active listings. Canadian search and Analyze matches both returned ANTH.TO first for Anthropic. AAPL, RY.TO and Canadian-account AAPL quotes were closed. These are point-in-time observations. Screening counts vary by session and provider availability.

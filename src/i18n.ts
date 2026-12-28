@@ -55,7 +55,7 @@ const zh: Record<string, string> = {
   'USD/CAD rate unavailable. Try again later.': '暂无美元兑加元汇率，请稍后再试。',
   'Market closed, quote stale or price or FX changed. Review again.':
     '市场已关闭、报价过期或价格及汇率有变，请重新确认。',
-  'Only supported Canadian stocks and ETFs in CAD are tradable.': '仅支持以加元交易的加拿大股票和 ETF。',
+  'Only supported Canadian stocks and ETFs priced in CAD are tradable.': '仅支持以加元交易的加拿大股票和 ETF。',
   'Open paper account': '开设模拟账户',
   'Starting cash': '初始现金',
   'CAD simulator': '加元模拟账户',

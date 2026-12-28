@@ -24,6 +24,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The M33 comparison reads a pinned commit on the recovery branch.
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -33,6 +35,11 @@ jobs:
       - name: Type check, build and validate Worker
         run: npm run check:deploy
       - run: ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Compare against archived M33 with disposable accounts
+        if: github.ref == 'refs/heads/rebuild/m33' || github.head_ref == 'rebuild/m33'
+        run: |
+          node scripts/local.mjs deploy --dry-run --outdir .wrangler/compare
+          node scripts/compare-m33.mjs --browser
       - name: Browser tests with local D1
         run: ./node_modules/.bin/playwright test --retries=1
 
