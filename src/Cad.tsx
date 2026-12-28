@@ -54,7 +54,7 @@ export function Cad({
   const key = ['cad', owner]
   const account = useQuery({
     queryKey: key,
-    queryFn: () => api<{ account: CadBook | null }>('cad'),
+    queryFn: () => api<{ account: CadBook | null }>('cad/ledger'),
     enabled: !!owner,
   })
   const open = useMutation({

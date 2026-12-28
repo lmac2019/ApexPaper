@@ -69,6 +69,7 @@ const orderId = randomUUID(),
   sellId = randomUUID()
 const replayId = randomUUID(),
   historyId = randomUUID()
+const extraIds = Array.from({ length: 60 }, () => randomUUID())
 const snapshots = new Map()
 const queued = [randomUUID(), randomUUID(), randomUUID()]
 async function inspect(mf, cookie, archived) {
@@ -376,6 +377,30 @@ async function run(script, archived = false) {
       assert.equal(state.income[0].amount, 15000)
       assert.equal(state.income[0].reinvested, 10000)
     }
+    seconds = now / 1000
+    for (const [index, id] of extraIds.entries()) {
+      await check('cad/trade', { ...buy, quantity: index % 2 ? -1 : 1, version: index + 3, requestId: id })
+    }
+    const long = await check('cad/portfolio')
+    assert.equal(long.trades.length, 63)
+    assert.equal(long.cash, 7737000)
+    const summary = await check('cad')
+    assert.equal(summary.account.history.length, 50)
+    assert.equal(summary.account.fees, 63000)
+    assert.equal(summary.account.cash, long.cash)
+    assert.ok(summary.account.history.every((t) => !('requestId' in t)))
+    const other = await mf.dispatchFetch(origin + '/api/auth/sign-up/email', {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ email: 'second@example.com', password: randomUUID(), name: 'Second' }),
+    })
+    assert.equal(other.status, 200)
+    cookie = other.headers.get('set-cookie').split(';')[0]
+    assert.equal((await check('cad')).account, null)
+    await check('cad/portfolio', undefined, 409)
+    assert.equal((await check('portfolio?feed=practice')).trades.length, 0)
+    assert.equal((await check('portfolio?feed=market')).trades.length, 0)
+    await check('replays/' + replayId, undefined, 404)
     return results
   } finally {
     await mf.dispose()

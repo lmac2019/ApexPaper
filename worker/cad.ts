@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Env } from './auth'
 import { canadianSymbol, ticker, matchesCanada, quote as marketQuote } from './market'
-import { cadLedger, settleUsd, usListing, type CadFill, type CadBook } from '../cad'
+import { cadStart, cadLedger, settleUsd, usListing, type CadFill, type CadBook } from '../cad'
 import { fxTable, sessionRates } from './fx'
 
 import { periods, type Period } from '../shared'
@@ -20,6 +20,37 @@ export async function readQuote(symbol: string, fresh = false, period: Period = 
   }
   return quote
 }
+// M33 account summaries are bounded. Computing fees and positions in SQL
+// keeps trade reviews independent of the size of the full history response.
+async function summary(db: D1Database, owner: string) {
+  const [account, recent, positions] = await db.batch([
+    db
+      .prepare(
+        'SELECT IFNULL((SELECT SUM(fee) FROM cad_fills WHERE owner=?),0) fees FROM cad_accounts WHERE owner=?',
+      )
+      .bind(owner, owner),
+    db
+      .prepare(
+        'SELECT id,symbol,quantity,price,fee,cash,created FROM cad_fills WHERE owner=? ORDER BY id DESC LIMIT 50',
+      )
+      .bind(owner),
+    db
+      .prepare(
+        'SELECT symbol,SUM(quantity) shares FROM cad_fills WHERE owner=? GROUP BY symbol HAVING SUM(quantity)>0',
+      )
+      .bind(owner),
+  ])
+  if (!account.results.length) return null
+  const history = recent.results as Omit<CadFill, 'requestId' | 'quoteTime'>[]
+  return {
+    cash: history[0]?.cash ?? cadStart,
+    version: history[0]?.id ?? 0,
+    fees: Number((account.results[0] as { fees: number }).fees),
+    holdings: positions.results as { symbol: string; shares: number }[],
+    history,
+  }
+}
+
 async function book(db: D1Database, owner: string): Promise<CadBook | null> {
   const [account, history, favorites] = await db.batch([
     db.prepare('SELECT 1 FROM cad_accounts WHERE owner=?').bind(owner),
@@ -58,7 +89,8 @@ const order = z
 
 export function cadRoutes(load = readQuote) {
   const app = new Hono<{ Bindings: Env; Variables: { owner: string } }>()
-  app.get('/', async (c) => c.json({ account: await book(c.env.DB, c.get('owner')) }))
+  app.get('/', async (c) => c.json({ account: await summary(c.env.DB, c.get('owner')) }))
+  app.get('/ledger', async (c) => c.json({ account: await book(c.env.DB, c.get('owner')) }))
   app.post('/open', async (c) => {
     await c.env.DB.prepare('INSERT INTO cad_accounts(owner,opened) VALUES(?,?) ON CONFLICT(owner) DO NOTHING')
       .bind(c.get('owner'), Date.now())
@@ -98,7 +130,7 @@ export function cadRoutes(load = readQuote) {
     const o = order.parse(await c.req.json()),
       db = c.env.DB,
       owner = c.get('owner')
-    const b = await book(db, owner)
+    const b = await summary(db, owner)
     if (!b) return c.json({ error: 'Open your CAD account first.' }, 409)
     const prior = await db
       .prepare('SELECT id FROM cad_fills WHERE owner=? AND requestId=?')

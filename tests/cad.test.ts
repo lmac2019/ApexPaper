@@ -49,7 +49,7 @@ test('CAD ledger charges a fee once per fill, protects balances, ownership and c
       proxy.env,
     )
   }
-  const state = async (who = 'a') => ((await (await req('', undefined, who)).json()) as any).account
+  const state = async (who = 'a') => ((await (await req('/ledger', undefined, who)).json()) as any).account
   const order = {
     quantity: 10,
     symbol: 'RY.TO',

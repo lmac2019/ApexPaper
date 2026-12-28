@@ -855,7 +855,7 @@ test('CAD navigation keeps Analyze, order reviews, history and portfolio separat
       },
     ],
   }
-  await page.route('**/api/cad', (route) => route.fulfill({ json: { account: book } }))
+  await page.route('**/api/cad/ledger', (route) => route.fulfill({ json: { account: book } }))
   await page.route('**/api/cad/active', (route) =>
     route.fulfill({ json: [row, { ...row, symbol: 'ZAG.TO', name: 'Aggregate bond ETF', type: 'ETF' }] }),
   )
