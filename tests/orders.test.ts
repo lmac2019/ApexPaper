@@ -453,3 +453,62 @@ test('public rankings order marked equity, redact private fields and respect rev
   )
   assert.deepEqual((await publicHistory(db, renewed, 0)).trades, [])
 })
+
+test('short collateral, partial covers, deficits and consented results use the same signed ledger', async (t) => {
+  const { db } = await setupOrders(t)
+  const { rankings, saveProfile, publicHistory } = await import('../worker/profiles')
+  const trade = (side: Side, shares: number, price: number, short = 1, symbol = 'AAPL') =>
+    db
+      .prepare(
+        "INSERT INTO trades(owner,feed,requestId,symbol,side,shares,price,quoteTime,created,short) VALUES('a','market',?,?,?,?,?,1,1,?)",
+      )
+      .bind(crypto.randomUUID(), symbol, side, shares, price, short)
+      .run()
+  const balance = () =>
+    db.prepare("SELECT cash,available FROM balances WHERE owner='a' AND feed='market'").first()
+  const pending = () =>
+    db
+      .prepare(
+        "INSERT INTO market_orders(owner,id,symbol,side,shares,kind,created,reservedCash) VALUES('a','hold','MSFT','Buy',500,'open',1,5000000)",
+      )
+      .run()
+  await pending()
+  await assert.rejects(trade('Sell', 501, 10000), /Insufficient cash/)
+  await assert.rejects(trade('Sell', 1, 10000, 1, 'MSFT'), /Conflicting position/)
+  await trade('Sell', 500, 10000)
+  assert.deepEqual(await balance(), { cash: 15000000, available: 5000000 })
+  await assert.rejects(trade('Buy', 1, 10000, 0, 'NVDA'), /Insufficient cash/)
+  await db.prepare("DELETE FROM market_orders WHERE id='hold'").run()
+  await assert.rejects(trade('Buy', 1, 10000, 0), /Conflicting position/)
+  await assert.rejects(trade('Buy', 501, 10000), /Insufficient shares/)
+  await trade('Sell', 100, 16000)
+  await trade('Buy', 200, 9000)
+  assert.deepEqual(await balance(), { cash: 14800000, available: 6000000 })
+  await saveProfile(db, 'a', {
+    name: 'Alice',
+    language: 'en',
+    published: true,
+    shareValue: true,
+    shareHistory: true,
+    shareResults: true,
+  })
+  const [rank] = await rankings(db, async () => [
+    { symbol: 'AAPL', price: 9000, previous: 10000, volume: 10, name: 'Apple', type: 'Stock', time: 1 },
+  ])
+  assert.equal(rank.netWorth, 11200000)
+  assert.deepEqual(rank.shorts, ['AAPL'])
+  const history = await publicHistory(db, rank.historyKey!, 0)
+  assert.deepEqual(history.trades[0], {
+    side: 'Buy',
+    short: true,
+    symbol: 'AAPL',
+    price: 9000,
+    created: 1,
+    realized: 400000,
+    realizedReturn: 400000 / 2200000,
+  })
+  await trade('Buy', 400, 40000)
+  assert.deepEqual(await balance(), { cash: -1200000, available: -1200000 })
+  await assert.rejects(trade('Buy', 1, 1, 0), /Insufficient cash/)
+  await assert.rejects(trade('Buy', 1, 1), /Insufficient shares/)
+})

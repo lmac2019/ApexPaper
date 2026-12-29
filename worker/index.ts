@@ -199,13 +199,13 @@ app.get('/portfolio', async (c) => {
     feed = c.get('feed'),
     db = c.env.DB
   const [wallet, positions, trades, favorites, scheduled, credits] = await db.batch<Record<string, unknown>>([
-    db.prepare('SELECT cash,reinvest FROM wallets WHERE owner=? AND feed=?').bind(owner, feed),
+    db.prepare('SELECT cash,reinvest FROM balances WHERE owner=? AND feed=?').bind(owner, feed),
     db
-      .prepare('SELECT symbol,shares,basis FROM positions WHERE owner=? AND feed=? ORDER BY symbol')
+      .prepare('SELECT symbol,shares,basis FROM holdings WHERE owner=? AND feed=? ORDER BY symbol')
       .bind(owner, feed),
     db
       .prepare(
-        'SELECT requestId,symbol,side,shares,price,quoteTime,created FROM trades WHERE owner=? AND feed=? ORDER BY id DESC',
+        'SELECT requestId,symbol,side,shares,price,quoteTime,created,short FROM trades WHERE owner=? AND feed=? ORDER BY id DESC',
       )
       .bind(owner, feed),
     db
@@ -232,7 +232,7 @@ app.get('/portfolio', async (c) => {
     ),
     cash: wallet.results[0]?.cash ?? initialCash,
     positions: positions.results as Position[],
-    trades: trades.results as Fill[],
+    trades: trades.results.map(({ short, ...fill }) => (short ? { ...fill, short: true } : fill)),
     favorites: favorites.results.map((f) => f.symbol),
   })
 })
@@ -245,6 +245,7 @@ app.post('/favorite', async (c) => {
   return c.json({ ok: true })
 })
 const order = z.strictObject({
+  short: z.boolean().default(false),
   symbol: ticker,
   side: z.enum(['Buy', 'Sell']),
   shares: z.int().min(1).max(1000000),
@@ -255,17 +256,17 @@ app.post('/order', async (c) => {
   const owner = c.get('owner'),
     feed = c.get('feed'),
     db = c.env.DB
-  const { requestId, symbol, side, shares, estimate } = order.parse(await c.req.json())
+  const { requestId, symbol, side, shares, estimate, short } = order.parse(await c.req.json())
   const lookup = () =>
     db
       .prepare(
-        'SELECT requestId,symbol,side,shares,price,quoteTime,created FROM trades WHERE owner=? AND feed=? AND requestId=?',
+        'SELECT requestId,symbol,side,shares,price,quoteTime,created,short FROM trades WHERE owner=? AND feed=? AND requestId=?',
       )
       .bind(owner, feed, requestId)
       .first<Fill>()
   const replay = (f: Fill) =>
-    f.symbol === symbol && f.side === side && f.shares === shares
-      ? c.json(f)
+    !!f.short === short && f.symbol === symbol && f.side === side && f.shares === shares
+      ? c.json({ ...f, short: short || undefined })
       : c.json({ error: 'Order ID already used.' }, 409)
   const prior = await lookup()
   if (prior) return replay(prior)
@@ -275,10 +276,20 @@ app.post('/order', async (c) => {
   } catch {
     return c.json({ error: 'Could not verify price. No trade placed.' }, 503)
   }
-  if (!q.eligible) return c.json({ error: q.reason }, 409)
+  if (!q.eligible)
+    return c.json(
+      {
+        error:
+          short && q.marketState === 'closed'
+            ? 'Market closed. Short and cover require an open session.'
+            : q.reason,
+      },
+      409,
+    )
   if (Math.abs(q.price - estimate) * 100 > estimate)
     return c.json({ error: 'Price moved more than 1%. Refresh and review again.' }, 409)
   const fill: Fill = {
+    ...(short ? { short } : {}),
     requestId,
     symbol,
     side,
@@ -290,13 +301,18 @@ app.post('/order', async (c) => {
   try {
     await db
       .prepare(
-        'INSERT INTO trades(owner,feed,requestId,symbol,side,shares,price,quoteTime,created) VALUES(?,?,?,?,?,?,?,?,?)',
+        'INSERT INTO trades(owner,feed,requestId,symbol,side,shares,price,quoteTime,created,short) VALUES(?,?,?,?,?,?,?,?,?,?)',
       )
-      .bind(owner, feed, requestId, symbol, side, shares, q.price, q.time, fill.created)
+      .bind(owner, feed, requestId, symbol, side, shares, q.price, q.time, fill.created, Number(short))
       .run()
   } catch (err) {
     const stored = await lookup()
     if (stored) return replay(stored)
+    if (/Conflicting position/.test(String(err)))
+      return c.json(
+        { error: 'Close the opposite position and cancel pending orders for this symbol first.' },
+        409,
+      )
     if (/Insufficient (cash|shares)/i.test(String(err)))
       return c.json({ error: 'Insufficient cash or shares. Review your position.' }, 409)
     throw err

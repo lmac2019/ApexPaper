@@ -65,11 +65,6 @@
 .cad .primary {
   margin-top: 16px;
 }
-.cadFill {
-  border-top: 1px solid var(--edge);
-  padding: 14px 0;
-  font-size: 14px;
-}
 .accountSwitch,
 .accountChoice {
   display: flex;
@@ -100,14 +95,6 @@
   color: var(--blue);
   border-color: currentColor;
 }
-.cadFill {
-  display: block;
-  width: 100%;
-  text-align: left;
-}
-.cadFill:hover {
-  color: var(--blue);
-}
 @media (max-width: 600px) {
   .cad .quote {
     padding: 12px;
@@ -124,25 +111,6 @@
   border: 0;
   padding: 0;
   margin: 0;
-}
-.cadPosition {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 6px 12px;
-  padding: 14px 0;
-  border-top: 1px solid var(--edge);
-  align-items: center;
-  font-size: 14px;
-}
-.cadPosition > :nth-child(even) {
-  text-align: right;
-}
-.cadPosition .link {
-  text-align: left;
-}
-.cadPosition .listing-actions {
-  justify-content: flex-start;
-  grid-column: 1/-1;
 }
 .cadFx {
   margin-top: 18px;

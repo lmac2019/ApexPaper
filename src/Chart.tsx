@@ -1,3 +1,4 @@
+import { fillAction } from '../shared'
 import { useSeries } from './series'
 import { refreshDelay } from './marketCalendar'
 import { FundPanel } from './Funds'
@@ -161,7 +162,7 @@ export function Plot({
   for (const fill of markers) {
     const bucket =
       period === '1D' ? Math.floor(fill.quoteTime / 60000) : new Date(fill.quoteTime).toDateString()
-    const key = fill.symbol + ':' + fill.side + bucket
+    const key = fill.symbol + ':' + fillAction(fill) + bucket
     const group = groups.get(key) ?? []
     group.push(fill)
     groups.set(key, group)
@@ -177,7 +178,7 @@ export function Plot({
     const price = group.reduce((sum, f) => sum + f.shares * f.price, 0) / shares
     const date = historical ? replayDate(t.quoteTime) : new Date(t.quoteTime).toLocaleString()
     const label =
-      tr(t.side) +
+      tr(fillAction(t)) +
       (lines[0].label === 'Total' ? ' ' + t.symbol : '') +
       (group.length > 1 ? ' (' + group.length + ')' : '')
     const detail = shares + ' × ' + usd(price) + (group.length > 1 ? ' ' + tr('avg.') : '')

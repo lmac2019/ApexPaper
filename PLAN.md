@@ -111,3 +111,7 @@ Use the archived Worker and frontend as references and preserve production data.
 ### M33 deployment gate
 
 Before deployment, compare the rebuilt app against the deployed version on phone and desktop. Check the API contracts, account switching, market data, chart behavior, fees, order execution, rankings and privacy. Exercise writes against disposable local databases only. Keep production unchanged while any feature or logic discrepancy remains unresolved.
+
+### Paper short selling
+
+Add immediate Short and Cover to USD Market and Practice. Keep GoSmart and Replay long-only. Simulate fully collateralized entry with locked proceeds and matching cash. Honor outstanding buy reservations. Support partial covers, protect against duplicate fills, allow a loss beyond collateral, and reflect signed positions in equity, charts and consented rankings. Keep short-specific checks separate from archived M33 comparisons. See [execution assumptions](README.md#paper-short-selling-on-the-rebuild-branch).

@@ -45,11 +45,11 @@ export function Metric({ label, children }: { label: string; children: ReactNode
     </div>
   )
 }
-export function Change({ value, base }: { value: number; base: number }) {
+export function Change({ value, base, cad = false }: { cad?: boolean; value: number; base: number }) {
   return (
     <span className={value < 0 ? 'down' : 'up'}>
       {value > 0 ? '+' : ''}
-      {usd(value)}
+      {cad ? (value < 0 ? '-C' : 'C') + usd(Math.abs(value)) : usd(value)}
       <span className="percent">{percent(value / base)}</span>
     </span>
   )

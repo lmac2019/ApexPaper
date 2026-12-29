@@ -16,6 +16,7 @@ type TicketProps = {
   stale: boolean
   cash: number
   owned: number
+  basis?: number
   averageCost?: number
   login: () => void
   authenticated: boolean
@@ -30,6 +31,7 @@ export function Trade({
   stale,
   cash,
   owned,
+  basis = 0,
   averageCost = 0,
   login,
   authenticated,
@@ -37,9 +39,26 @@ export function Trade({
 }: TicketProps) {
   const tr = useText()
 
-  const [side, choose] = useState<Side>(initialSide),
+  const [choice, choose] = useState<Side | 'Short' | 'Cover'>(initialSide),
     [input, set] = useState('1')
+  const actions =
+    replay || owned > 0
+      ? (['Buy', 'Sell'] as const)
+      : owned < 0
+        ? (['Cover', 'Short'] as const)
+        : (['Buy', 'Sell', 'Short'] as const)
+  const action =
+    owned < 0
+      ? choice === 'Sell' || choice === 'Short'
+        ? 'Short'
+        : 'Cover'
+      : choice === 'Cover' || (choice === 'Short' && owned > 0)
+        ? 'Buy'
+        : choice
+  const short = action === 'Short' || action === 'Cover'
+  const side: Side = action === 'Short' ? 'Sell' : action === 'Cover' ? 'Buy' : action
   const [review, show] = useState<{
+    action: typeof action
     estimate: number
     requestId: string
     condition?: OrderCondition
@@ -49,26 +68,29 @@ export function Trade({
     [error, fail] = useState('')
   const price = quote?.price ?? 0
   const market = feed === 'market'
-  const closed = market && quote?.marketState === 'closed'
-  const rule = useRule(side, price, averageCost, closed)
+  const closed = market && !short && quote?.marketState === 'closed'
+  const draft = useRule(side, price, averageCost, closed)
+  const rule = short ? { ...draft, condition: undefined, target: null, error: '' } : draft
   const estimate = rule.target ?? price
   const max =
-    side === 'Buy'
+    action === 'Short' || action === 'Buy'
       ? estimate > 0
         ? Math.min(1000000, Math.floor(cash / estimate))
         : 0
-      : Math.min(1000000, owned)
+      : Math.min(1000000, Math.abs(owned))
   const shares = Number(input)
   const warning = !quote
     ? tr('Waiting for quote')
     : stale
       ? tr('Refresh before trading.')
-      : (!closed && tr(quote.reason)) ||
+      : (short && quote.marketState === 'closed'
+          ? tr('Market closed. Short and cover require an open session.')
+          : !closed && tr(quote.reason)) ||
         rule.error ||
         (!shares
           ? tr('Enter whole shares.')
           : shares > max
-            ? side === 'Buy'
+            ? action === 'Short' || action === 'Buy'
               ? tr('Insufficient cash.')
               : tr('Not enough shares.')
             : '')
@@ -76,7 +98,7 @@ export function Trade({
     rule.condition?.kind === 'open' ? tr('Queued order') : rule.condition ? tr('Automatic order') : null
   const sell = side === 'Sell'
   async function place() {
-    if (!review || !quote || busy) return
+    if (!review || !quote || busy || review.action !== action) return
     lock(true)
     fail('')
     try {
@@ -105,6 +127,7 @@ export function Trade({
         : await api<Fill>('order?feed=' + feed, {
             requestId: review.requestId,
             estimate: review.estimate,
+            ...(short ? { short: true } : {}),
             side,
             shares,
             symbol: quote.symbol,
@@ -114,7 +137,14 @@ export function Trade({
           client.invalidateQueries({ queryKey: ['portfolio'] }),
           client.invalidateQueries({ queryKey: ['quote', feed, quote.symbol] }),
         ])
-      notify((sell ? tr('Sold ') : tr('Bought ')) + f.shares + ' ' + f.symbol + tr(' at ') + usd(f.price))
+      notify(
+        (short ? tr(action) + ' ' : sell ? tr('Sold ') : tr('Bought ')) +
+          f.shares +
+          ' ' +
+          f.symbol +
+          tr(' at ') +
+          usd(f.price),
+      )
       show(null)
       set('1')
     } catch (err) {
@@ -141,12 +171,12 @@ export function Trade({
         </div>
       )}
       <div className="segment">
-        {(['Buy', 'Sell'] as const).map((s) => (
+        {actions.map((s) => (
           <button
             key={s}
-            className={s === side ? 'active ' + s.toLowerCase() : ''}
+            className={s === action ? 'active ' + side.toLowerCase() : ''}
             onClick={() => {
-              if (s !== side) rule.changeSide(s)
+              if (s !== side && (s === 'Buy' || s === 'Sell')) rule.changeSide(s)
               choose(s)
               set('1')
             }}
@@ -155,13 +185,26 @@ export function Trade({
           </button>
         ))}
       </div>
-      {market && rule.fields}
-      <ShareInput input={input} set={set} owned={owned} max={max} />
+      {market && !short && rule.fields}
+      {short && (
+        <small>
+          {tr(
+            'Immediate only. Short proceeds and 100% matching cash are locked until cover. Losses can exceed collateral. No borrow fees or margin calls.',
+          )}
+        </small>
+      )}
+      <ShareInput input={input} set={set} owned={Math.abs(owned)} short={owned < 0} max={max} />
       <div className="details">
         <Pair label={replay ? tr('Day close') : tr('Last price')}>{price ? usd(price) : '—'}</Pair>
         <Pair label={tr('Buying power')}>{usd(cash)}</Pair>
         <div className="spread total">
-          {rule.target !== null ? tr('At trigger') : sell ? tr('Est. proceeds') : tr('Est. cost')}{' '}
+          {action === 'Short'
+            ? tr('Collateral required')
+            : rule.target !== null
+              ? tr('At trigger')
+              : sell
+                ? tr('Est. proceeds')
+                : tr('Est. cost')}{' '}
           <b>{estimate > 0 && !rule.error ? usd(shares * estimate) : '—'}</b>
         </div>
       </div>
@@ -172,6 +215,7 @@ export function Trade({
           onClick={() => {
             replay?.pause()
             show({
+              action,
               estimate: price,
               requestId: crypto.randomUUID(),
               condition: rule.condition,
@@ -214,7 +258,7 @@ export function Trade({
         >
           <div className="details">
             <Pair label={tr('Order')}>
-              {tr(side)} {shares} {quote.symbol}
+              {tr(action)} {shares} {quote.symbol}
             </Pair>
             <Pair label={review.condition ? tr('Last price') : tr('Estimated fill')}>
               {usd(review.estimate)}
@@ -232,8 +276,15 @@ export function Trade({
               <Pair label={tr('Estimated buying power after reservation')}>{usd(cash - review.total)}</Pair>
             )}
             {!review.condition && (
-              <Pair label={tr(market ? 'Buying power after trade' : 'Cash after trade')}>
-                {usd(cash + (sell ? 1 : -1) * review.total)}
+              <Pair label={tr(market || short ? 'Buying power after trade' : 'Cash after trade')}>
+                {usd(
+                  Math.max(
+                    0,
+                    cash +
+                      (action === 'Sell' ? 1 : -1) * review.total +
+                      (action === 'Cover' ? 2 * Math.round((basis * shares) / Math.abs(owned)) : 0),
+                  ),
+                )}
               </Pair>
             )}
           </div>
@@ -264,19 +315,24 @@ export function Trade({
               )}
             </p>
           )}
+          {review.action !== action && <p role="alert">{tr('Position changed. Close and review again.')}</p>}
           {error && (
             <p role="alert" className="down">
               {tr(error)}
             </p>
           )}
-          <button className={'primary ' + side.toLowerCase()} disabled={busy} onClick={place}>
+          <button
+            className={'primary ' + side.toLowerCase()}
+            disabled={busy || review.action !== action}
+            onClick={place}
+          >
             {busy
               ? tr('Confirming…')
               : (review.condition?.kind === 'open'
                   ? tr('Queue ')
                   : review.condition
                     ? tr('Create automatic ')
-                    : tr('Confirm paper ')) + tr(side).toLowerCase()}
+                    : tr('Confirm paper ')) + tr(action).toLowerCase()}
           </button>
         </Modal>
       )}
@@ -286,12 +342,14 @@ export function Trade({
 
 export function ShareInput({
   id = 'qty',
+  short = false,
   input,
   set,
   owned,
   max,
 }: {
   id?: string
+  short?: boolean
   input: string
   set: (value: string) => void
   owned: number
@@ -305,7 +363,7 @@ export function ShareInput({
         <label htmlFor={id}>{tr('Shares')}</label>
         <span className="dim">
           {owned}
-          {tr(' owned')}
+          {short ? ' ' + tr('Short') : tr(' owned')}
         </span>
       </div>
       <div className="stepper row">

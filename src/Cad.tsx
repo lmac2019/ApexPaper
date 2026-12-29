@@ -1,3 +1,4 @@
+import { Records } from './Records'
 import { ShareInput } from './Trade'
 import { tradePeriod } from './equity'
 import { TotalChart } from './TotalChart'
@@ -21,7 +22,7 @@ const priceLabel = (symbol: string, cents: number) => (usListing(symbol) ? 'US' 
 function marketValue(q: Quote | undefined, shares: number) {
   if (!q || q.marketState === 'unsupported') return null
   if (!usListing(q.symbol)) return q.price * shares
-  return q.fx ? Math.round((q.price * shares * q.fx.rate) / 10000) : null
+  return q.fx ? (q.price * shares * q.fx.rate) / 10000 : null
 }
 export type CadPage = 'Markets' | 'Analyze' | 'Portfolio' | 'History'
 type Polling = {
@@ -156,6 +157,7 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
   const monitored = [
     ...new Set([
       ...b.holdings.map((p) => p.symbol),
+      ...(markets ? b.history.slice(0, 3).map((f) => f.symbol) : []),
       ...b.history
         .filter((f) => f.quantity < 0 && Date.now() - f.quoteTime < 7 * 86400000)
         .map((f) => f.symbol),
@@ -184,7 +186,7 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
   const values = b.holdings.map((p, i) => (marks[i].isError ? null : marketValue(marks[i].data, p.shares)))
   const total = values.some((v) => v === null)
     ? null
-    : values.reduce<number>((sum, v) => sum + (v ?? 0), b.cash)
+    : values.reduce<number>((sum, v) => sum + Math.round(v ?? 0), b.cash)
   const daily = prices.size === monitored.length ? cadDayChange(b, prices, total) : null
   const q = stock.isError ? undefined : stock.data
   const held = b.holdings.find((p) => p.symbol === symbol)?.shares ?? 0
@@ -244,16 +246,17 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
     say('')
     setShares('1')
   }
+  const ledger = {
+    trades: b.history.map((f) => ({
+      ...f,
+      side: (f.quantity > 0 ? 'Buy' : 'Sell') as Side,
+      shares: Math.abs(f.quantity),
+    })),
+  }
   const totalChart = (
     <TotalChart
       account="cad"
-      ledger={{
-        trades: b.history.map((f) => ({
-          ...f,
-          side: f.quantity > 0 ? 'Buy' : 'Sell',
-          shares: Math.abs(f.quantity),
-        })),
-      }}
+      ledger={ledger}
       value={total}
       daily={daily}
       auto={auto}
@@ -335,71 +338,29 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
       {message && <p role="status">{message}</p>}
     </>
   )
+  const recordProps = {
+    feed: 'cad' as const,
+    portfolio: { ...ledger, cash: b.cash, positions: b.holdings, favorites: b.favorites },
+    prices: new Map([...prices].map(([id, q]) => [id, { ...q, price: marketValue(q, 1) ?? 0 }])),
+    select: (id: string, time?: number) => choose(id, undefined, time),
+    cadTrade: choose,
+    notify: say,
+    accountStale: false,
+  }
   const holdings = (
-    <div className="card">
-      <h2>{tr('Holdings')}</h2>
-      {!b.holdings.length && <p>{tr('No holdings yet.')}</p>}
-      {b.holdings.map((p, i) => {
-        const value = values[i]
-        const gain = value === null ? null : value - p.basis
-        return (
-          <div className="cadPosition" key={p.symbol}>
-            <button className="link" onClick={() => choose(p.symbol)}>
-              {p.symbol} · {p.shares} {tr('Shares')}
-            </button>
-            <strong>{value === null ? '—' : money(value)}</strong>
-            <small>
-              {tr('Cost basis')} {money(p.basis)}
-            </small>
-            <span className={gain === null ? '' : gain >= 0 ? 'up' : 'down'}>
-              {gain === null ? '—' : money(gain) + ' (' + percent(gain / p.basis) + ')'}
-            </span>
-            <div className="listing-actions">
-              {(['Buy', 'Sell'] as const).map((action) => (
-                <button
-                  key={action}
-                  className={action === 'Buy' ? 'browse-buy' : 'browse-buy browse-sell'}
-                  aria-label={tr(action) + ' ' + p.symbol}
-                  onClick={() => choose(p.symbol, action)}
-                >
-                  {tr(action)}
-                </button>
-              ))}
-            </div>
-          </div>
-        )
-      })}
-    </div>
+    <Records
+      {...recordProps}
+      home={markets}
+      page="Portfolio"
+      more={markets ? () => go('Portfolio') : undefined}
+    />
   )
   const history = (
-    <div className="card">
-      <div className="spread">
-        <h2>{tr(markets ? 'Recent trades' : 'History')}</h2>
-        <button className="link" onClick={() => go(page === 'History' ? 'Portfolio' : 'History')}>
-          {tr(page === 'History' ? 'Portfolio' : 'History')} →
-        </button>
-      </div>
-      {!b.history.length
-        ? '—'
-        : (markets ? b.history.slice(0, 5) : b.history).map((f) => (
-            <button className="cadFill" key={f.id} onClick={() => choose(f.symbol, undefined, f.quoteTime)}>
-              <strong>
-                {tr(f.quantity > 0 ? 'Buy' : 'Sell')} {Math.abs(f.quantity)} {f.symbol} ·{' '}
-                {priceLabel(f.symbol, f.price)}
-              </strong>
-              <br />
-              <small>
-                {new Date(f.created).toLocaleString()} · {tr('Fees paid')} {money(f.fee)} ·{' '}
-                {tr('Cash change')} {money(f.quantity > 0 ? -f.settled : f.settled)}
-              </small>
-              {f.realized !== null && (
-                <div className={f.realized >= 0 ? 'up' : 'down'}>
-                  {tr('Realized P&L')} {money(f.realized)}
-                </div>
-              )}
-            </button>
-          ))}
-    </div>
+    <Records
+      {...recordProps}
+      page={markets ? 'Markets' : 'History'}
+      more={page !== 'History' ? () => go('History') : undefined}
+    />
   )
   return (
     <>

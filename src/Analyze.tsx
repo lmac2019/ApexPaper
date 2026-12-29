@@ -158,7 +158,8 @@ export function QuickTicket({
             stale={quote.isFetching || accountStale}
             cash={buyingPower(portfolio)}
             owned={holding?.shares ?? 0}
-            averageCost={holding?.shares ? Math.round(holding.basis / holding.shares) : 0}
+            basis={holding?.basis}
+            averageCost={holding?.shares ? Math.round(holding.basis / Math.abs(holding.shares)) : 0}
             authenticated={authenticated}
             login={login}
             notify={(message) => {
@@ -203,16 +204,17 @@ export function Analyze(props: Props) {
     props.notify(message)
   })
   function actions(id: string) {
-    const side = owned.has(id) ? 'Sell' : 'Buy'
+    const side = (owned.get(id) ?? 0) > 0 ? 'Sell' : 'Buy'
+    const label = (owned.get(id) ?? 0) < 0 ? 'Cover' : side
     const hasOrders = pending.some((o) => o.symbol === id)
     return (
       <div className="listing-actions" onClick={(e) => e.stopPropagation()}>
         <button
           className={side === 'Buy' ? 'browse-buy' : 'browse-buy browse-sell'}
-          aria-label={tr(side) + ' ' + id}
+          aria-label={tr(label) + ' ' + id}
           onClick={() => (props.cadTrade ? props.cadTrade(id, side) : setTicket({ symbol: id, side }))}
         >
-          {tr(side)}
+          {tr(label)}
         </button>
         {hasOrders && (
           <button

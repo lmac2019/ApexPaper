@@ -1,3 +1,4 @@
+import { fillAction } from '../shared'
 import { useState } from 'react'
 import { useText } from './i18n'
 import { useQuery } from '@tanstack/react-query'
@@ -47,13 +48,13 @@ function PublicHistory({ id }: { id: string }) {
       {history.data.trades.length === 0 && <small>{tr('No Market trades yet.')}</small>}
       {history.data.trades.map((fill, i) => (
         <div className="shared-fill" key={i}>
-          <b className={fill.side === 'Buy' ? 'up' : 'down'}>{tr(fill.side)}</b>
+          <b className={fill.side === 'Buy' ? 'up' : 'down'}>{tr(fillAction(fill))}</b>
           <strong>{fill.symbol}</strong>
           <span>{usd(fill.price)}</span>
           <time dateTime={new Date(fill.created).toISOString()}>
             {new Date(fill.created).toLocaleString()}
           </time>
-          {fill.side === 'Sell' && fill.realized != null && fill.realizedReturn != null && (
+          {fill.realized != null && fill.realizedReturn != null && (
             <div className="sell-result">
               {tr('Realized P&L')}{' '}
               <b className={fill.realized > 0 ? 'up' : fill.realized < 0 ? 'down' : ''}>
@@ -170,6 +171,7 @@ export function Rankings({ settings, published }: { settings: () => void; publis
                         row.symbols.map((id) => (
                           <span className="row" key={id}>
                             <Mark symbol={id} />
+                            {row.shorts?.includes(id) && tr('Short') + ' '}
                             {id}
                           </span>
                         ))

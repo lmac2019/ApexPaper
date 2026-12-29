@@ -78,3 +78,7 @@ Copy one row per symbol, window and provider. Use UTC timestamps and record miss
 - **Investigate first** if any closed or stale quote is eligible, the chart displays the wrong symbol, timestamps regress, or all requests fail. Check the provider timestamp and Worker cache before changing refresh frequency.
 - **Consider a pilot** only if a candidate consistently lowers p95 trade age for liquid controls, meets ongoing free and no-card constraints, and permits the intended use. Target p95 below two seconds from server receipt to display in the pilot. Keep the current execution path separate.
 - **Otherwise** document the limitation and retain permitted polling. Record the measured results, open questions and next check in PROGRESS.md. A single session is preliminary evidence.
+
+## Regular session sample on 2026-12-29
+
+From 16:19:55 to 16:22:40 UTC, 12 rounds at 15-second intervals read RY.TO and AAPL from the live CAD quote route and NVDA from USD Market. All 36 responses were eligible. The maximum reported quote ages were 78 seconds for RY.TO, 22 seconds for AAPL and 25 seconds for NVDA. Each symbol changed price eight times between samples. AAPL returned the December 24 FX observation. Polling frequency does not guarantee quote freshness. This short sample leaves opening, closing, holiday and extended reliability checks outstanding. No orders were submitted.

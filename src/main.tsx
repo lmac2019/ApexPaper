@@ -173,7 +173,10 @@ function Dashboard({ profile }: { profile: Profile }) {
             ...data.positions.map((p) => p.symbol),
             ...data.favorites,
             ...data.trades
-              .filter((t) => t.side === 'Sell' && Date.now() - t.quoteTime < 7 * 86400000)
+              .filter(
+                (t) =>
+                  (t.short ? t.side === 'Buy' : t.side === 'Sell') && Date.now() - t.quoteTime < 7 * 86400000,
+              )
               .map((t) => t.symbol),
             ...(active ? data.trades.slice(0, 3).map((t) => t.symbol) : []),
           ]),
@@ -529,7 +532,8 @@ function Dashboard({ profile }: { profile: Profile }) {
                     stale={stock.isError || portfolio.isError || (!!user && !portfolio.data)}
                     cash={buyingPower(data)}
                     owned={holding?.shares ?? 0}
-                    averageCost={holding?.shares ? Math.round(holding.basis / holding.shares) : 0}
+                    basis={holding?.basis}
+                    averageCost={holding?.shares ? Math.round(holding.basis / Math.abs(holding.shares)) : 0}
                     authenticated={!!user}
                     login={() => open(true)}
                     notify={notify}
@@ -549,6 +553,7 @@ function Dashboard({ profile }: { profile: Profile }) {
             {active && user && (
               <Records
                 home
+                more={() => go('Portfolio')}
                 feed={feed}
                 notify={notify}
                 accountStale={portfolio.isError || !portfolio.data}
@@ -642,7 +647,7 @@ function Dashboard({ profile }: { profile: Profile }) {
             open(false)
             const destination =
               page === 'CAD' ? cadPage : page === 'Rankings' || page === 'Replay' ? 'Markets' : page
-            if (next === 'cad') return goCad(destination)
+            if (next === 'cad') return goCad(profile.hasCad ? destination : 'Markets')
             if (next !== feed) {
               setFeed(next)
               remember('trading-feed', next)

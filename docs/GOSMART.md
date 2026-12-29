@@ -6,7 +6,7 @@ Sign in, select **+ Open CAD account**, then select **+ Open account** beside RB
 
 Within GoSmart, select **Canada · CAD** or **US · USD + FX** to change the chart, search, most active list and Analyze data. The starting symbols are RY.TO and AAPL. Both venues use the same CAD cash and watchlist. Max checks the available CAD balance after rounding both conversion and fees at each applicable tier.
 
-Each login has one private C$100,000 ledger. Canadian listings use the Yahoo suffixes .TO, .V, .NE or .CN. The server checks the venue, currency, instrument, session and price. US listings settle in CAD. Re-select a position or recent fill to load its chart. The chart uses all matching account fills. Markets shows the five latest trades. Portfolio and History use the full CAD ledger. Buy and sell reviews from Analyze and Portfolio use the same CAD settlement rules as Markets.
+Each login has one private C$100,000 ledger. Canadian listings use the Yahoo suffixes .TO, .V, .NE or .CN. The server checks the venue, currency, instrument, session and price. US listings settle in CAD. Re-select a position or recent fill to load its chart. The chart uses all matching account fills. Markets shows the three latest trades. Since fill compares the current CAD price with the CAD execution price before fees. US fills keep the USD execution price and show the CAD settlement and FX cost. Portfolio and History use the full CAD ledger. Buy and sell reviews from Analyze and Portfolio use the same CAD settlement rules as Markets.
 
 ## Account navigation and returns
 

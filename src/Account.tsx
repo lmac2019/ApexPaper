@@ -218,7 +218,7 @@ export function Account({
               </label>
               <small id="visibility">
                 {tr(
-                  'Anyone can see your rank, display name, total Market portfolio value, holding symbols and pending buy and sell rules. Cash and share counts are omitted. Trade history is optional.',
+                  'Anyone can see your rank, display name, total Market portfolio value, long and short holding symbols and pending buy and sell rules. Cash and share counts are omitted. Trade history is optional.',
                 )}
               </small>
             </div>
@@ -238,7 +238,7 @@ export function Account({
                 </label>
                 <small id="share-details">
                   {tr(
-                    'Anyone can see past and future fills including symbol, buy or sell, price and time. Share counts are omitted.',
+                    'Anyone can see past and future fills including symbol, buy, sell, short or cover, price and time. Share counts are omitted.',
                   )}
                 </small>
               </div>
@@ -256,7 +256,7 @@ export function Account({
                 </label>
                 <small id="result-details">
                   {tr(
-                    'Show dollar and percentage results for past and future Market sells. Viewers may infer trade sizes and average costs.',
+                    'Show dollar and percentage results for past and future Market sells and covers. Viewers may infer trade sizes and average costs.',
                   )}
                 </small>
               </div>

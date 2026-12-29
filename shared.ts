@@ -52,7 +52,11 @@ export type Quote = Summary & {
   high: number
   low: number
 }
+export function fillAction(fill: { side: Side; short?: boolean }) {
+  return fill.short ? (fill.side === 'Sell' ? 'Short' : 'Cover') : fill.side
+}
 export type Fill = {
+  short?: boolean
   requestId: string
   symbol: string
   side: Side
@@ -127,7 +131,7 @@ export type PublicRule = { symbol: string; side: Side } & (
   | { kind: 'price'; direction: Direction; target: number }
   | { kind: 'percent'; direction: Direction; bps: number; reference: Reference }
 )
-export type PublicTrade = Pick<Fill, 'symbol' | 'side' | 'price' | 'created'> & {
+export type PublicTrade = Pick<Fill, 'short' | 'symbol' | 'side' | 'price' | 'created'> & {
   realized?: number
   realizedReturn?: number
 }
@@ -138,6 +142,7 @@ export type Ranking = {
   rank: number | null
   name: string
   symbols: string[]
+  shorts?: string[]
   rules: PublicRule[]
 }
 export type OrderCondition =
@@ -150,7 +155,8 @@ export function buyingPower(portfolio: Portfolio) {
       (sum, o) => (o.status === 'pending' && o.side === 'Buy' ? sum + (o.reservedCash ?? 0) : sum),
       0,
     ) ?? 0
-  return Math.max(0, portfolio.cash - reserved)
+  const locked = portfolio.positions.reduce((sum, p) => sum + (p.shares < 0 ? 2 * p.basis : 0), 0)
+  return Math.max(0, portfolio.cash - reserved - locked)
 }
 export type MarketOrder = {
   reservedCash?: number

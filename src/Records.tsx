@@ -1,13 +1,16 @@
+import { fillAction } from '../shared'
 import { Income } from './Funds'
 import { useState } from 'react'
 import { QuickTicket } from './Analyze'
-import type { Side, Feed } from '../shared'
+import type { Side, Feed, Fill } from '../shared'
 import { useText } from './i18n'
 import { percent, usd, type Portfolio, type Summary } from '../shared'
 import { Mark, Change } from './ui'
 export type Page = 'Markets' | 'Portfolio' | 'History'
 export function Records({
   home = false,
+  cadTrade,
+  more,
   page,
   portfolio,
   select,
@@ -16,12 +19,16 @@ export function Records({
   notify,
   accountStale,
 }: {
-  feed: Feed
+  feed: Feed | 'cad'
+  cadTrade?: (id: string, side: Side) => void
+  more?: () => void
   notify: (message: string) => void
   accountStale: boolean
   home?: boolean
   page: Page
-  portfolio: Portfolio
+  portfolio: Omit<Portfolio, 'trades'> & {
+    trades: (Fill & { settled?: number; fee?: number; realized?: number | null })[]
+  }
   select: (s: string, time?: number) => void
   prices: Map<string, Summary>
 }) {
@@ -31,21 +38,22 @@ export function Records({
   const holdings = page === 'Portfolio',
     recent = page === 'Markets'
   const { positions, trades } = portfolio
+  const money = (n: number) => (feed === 'cad' ? 'C' : '') + usd(n)
   const heads = holdings
     ? ['Stock', 'Shares', 'Avg. cost', 'Price', 'Value', 'Open P&L', 'Trade']
     : ['Stock', 'Side', 'Shares', 'Fill price', 'Total', 'Date & time']
-  function actions(symbol: string) {
+  function actions(symbol: string, short: boolean) {
     return (
       <div className="holding-actions">
         {(['Buy', 'Sell'] as const).map((side) => (
           <button
             key={side}
-            disabled={side === 'Sell' && !positions.some((p) => p.symbol === symbol && p.shares > 0)}
+
             className={side === 'Buy' ? 'gain' : 'loss'}
-            aria-label={tr(side) + ' ' + symbol}
-            onClick={() => setTicket({ side, symbol })}
+            aria-label={tr(fillAction({ side, short })) + ' ' + symbol}
+            onClick={() => (cadTrade ? cadTrade(symbol, side) : setTicket({ side, symbol }))}
           >
-            {tr(side)}
+            {tr(fillAction({ side, short }))}
           </button>
         ))}
       </div>
@@ -63,7 +71,7 @@ export function Records({
     return (
       <span
         className={'since-fill ' + (delta > 0 ? 'up' : delta < 0 ? 'down' : 'dim')}
-        title={tr('Price') + ' ' + usd(price)}
+        title={tr('Price') + ' ' + money(price)}
       >
         {percent(delta / fill)}
       </span>
@@ -71,16 +79,30 @@ export function Records({
   }
   function label(id: string, time?: number) {
     return (
-      <button onClick={() => select(id, time)}>
+      <button aria-label={recent ? tr('View chart') + ' ' + id : undefined} onClick={() => select(id, time)}>
         <Mark symbol={id} />
         {id}
+        {recent && <span aria-hidden="true">↗</span>}
       </button>
     )
   }
   return (
     <section className="bottom card">
       <div className="spread">
-        <h2>{holdings ? tr('Holdings') : recent ? tr('Recent trades') : tr('All trades')}</h2>
+        <h2>
+          {home
+            ? tr('Portfolio')
+            : holdings
+              ? tr('Holdings')
+              : recent
+                ? tr('Recent trades')
+                : tr('All trades')}
+        </h2>
+        {more && (
+          <button className="link" onClick={more}>
+            {tr(home ? 'View portfolio' : 'History')} →
+          </button>
+        )}
       </div>
       {(holdings ? positions : trades).length === 0 ? (
         <div className="empty">
@@ -106,18 +128,25 @@ export function Records({
                     return (
                       <tr key={p.symbol}>
                         <td>{label(p.symbol)}</td>
-                        <td>{p.shares}</td>
-                        <td>{usd(p.basis / p.shares)}</td>
-                        <td>{price ? usd(price) : '—'}</td>
-                        <td>{price ? usd(p.shares * price) : '—'}</td>
+                        <td>
+                          {p.shares < 0 && tr('Short') + ' '}
+                          {Math.abs(p.shares)}
+                        </td>
+                        <td>{money(p.basis / Math.abs(p.shares))}</td>
+                        <td>{price ? money(price) : '—'}</td>
+                        <td>{price ? money(p.shares * price) : '—'}</td>
                         <td>
                           {price ? (
-                            <Change value={price * p.shares - p.basis} base={p.basis} />
+                            <Change
+                              cad={feed === 'cad'}
+                              value={Math.round(price * p.shares) - Math.sign(p.shares) * p.basis}
+                              base={p.basis}
+                            />
                           ) : (
                             tr('Unavailable')
                           )}
                         </td>
-                        <td>{actions(p.symbol)} </td>
+                        <td>{actions(p.symbol, p.shares < 0)} </td>
                       </tr>
                     )
                   })
@@ -125,14 +154,34 @@ export function Records({
                     <tr key={t.requestId} onClick={recent ? () => select(t.symbol, t.quoteTime) : undefined}>
                       <td onClick={(e) => e.stopPropagation()}>{label(t.symbol, t.quoteTime)}</td>
                       <td>
-                        <span className={'tag ' + (t.side === 'Buy' ? 'gain' : 'loss')}>{tr(t.side)}</span>
+                        <span className={'tag ' + (t.side === 'Buy' ? 'gain' : 'loss')}>
+                          {tr(fillAction(t))}
+                        </span>
                       </td>
                       <td>{t.shares}</td>
                       <td>
-                        {usd(t.price)}
-                        {recent && movement(t.symbol, t.price)}
+                        {feed === 'cad' && !t.symbol.includes('.') ? 'US' + usd(t.price) : money(t.price)}
+                        {recent &&
+                          movement(
+                            t.symbol,
+                            t.settled !== undefined
+                              ? (t.settled - (t.side === 'Buy' ? 1 : -1) * (t.fee ?? 0)) / t.shares
+                              : t.price,
+                          )}
                       </td>
-                      <td>{usd(t.shares * t.price)}</td>
+                      <td>
+                        {money(t.settled ?? t.shares * t.price)}
+                        {!!t.fee && (
+                          <small className="since-fill">
+                            {tr('FX cost')} {money(t.fee)}
+                          </small>
+                        )}
+                        {!recent && t.realized != null && (
+                          <div className={t.realized >= 0 ? 'up' : 'down'}>
+                            {tr('Realized P&L')} {money(t.realized)}
+                          </div>
+                        )}
+                      </td>
                       <td>{new Date(t.created).toLocaleString()}</td>
                     </tr>
                   ))}
@@ -141,7 +190,7 @@ export function Records({
         </div>
       )}
       {holdings && !home && feed === 'market' && <Income portfolio={portfolio} notify={notify} />}
-      {(holdings || recent) && ticket && (
+      {feed !== 'cad' && (holdings || recent) && ticket && (
         <QuickTicket
           {...ticket}
           authenticated

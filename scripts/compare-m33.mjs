@@ -159,6 +159,27 @@ async function inspect(mf, cookie, archived) {
         await page.locator('.totalChart,.equity').first().waitFor({ state: 'attached', timeout: 8000 })
         const total = await screen()
         const snapshot = { stock, totalRanges: total.ranges }
+        if (account === 'cad') {
+          await page.waitForFunction(
+            () =>
+              document.querySelectorAll('.recent tbody tr').length === 3 &&
+              [...document.querySelectorAll('.recent tbody tr td:nth-child(4)')].every((td) =>
+                td.textContent.includes('%'),
+              ),
+            undefined,
+            { timeout: 8000 },
+          )
+          snapshot.recent = await page
+            .locator('.recent tbody tr')
+            .evaluateAll((rows) =>
+              rows.map((row) => [...row.cells].slice(1, 5).map((td) => td.textContent.trim())),
+            )
+          snapshot.holdings = await page
+            .locator('.holdings tbody tr')
+            .evaluateAll((rows) =>
+              rows.map((row) => [...row.cells].slice(0, 6).map((td) => td.textContent.trim())).sort(),
+            )
+        }
         const id = account + ' ' + width
         assert.equal(stock.search, 'Search symbol or company')
         if (archived) snapshots.set(id, snapshot)
@@ -416,6 +437,47 @@ async function run(script, archived = false) {
     assert.equal((await check('portfolio?feed=practice')).trades.length, 0)
     assert.equal((await check('portfolio?feed=market')).trades.length, 0)
     await check('replays/' + replayId, undefined, 404)
+    if (!archived) {
+      // Short sales are new. Test on the second disposable account outside the M33 baseline.
+      const baseline = results.slice()
+      const path = 'order?feed=market'
+      const short = {
+        side: 'Sell',
+        short: true,
+        shares: 500,
+        estimate: 10000,
+        symbol: 'AAPL',
+        requestId: randomUUID(),
+      }
+      closed = true
+      await check(path, short, 409)
+      closed = false
+      const opened = await check(path, short, 201)
+      assert.deepEqual(await check(path, short), opened)
+      await check(path, { ...short, short: false }, 409)
+      const portfolio = await check('portfolio?feed=market')
+      assert.equal(portfolio.cash, 15000000)
+      assert.deepEqual(portfolio.positions, [{ symbol: 'AAPL', shares: -500, basis: 5000000 }])
+      closed = true
+      const queue = {
+        symbol: 'MSFT',
+        side: 'Buy',
+        id: randomUUID(),
+        condition: { kind: 'open' },
+        shares: 501,
+      }
+      await check('orders', queue, 409)
+      await check('orders', { ...queue, shares: 500 }, 201)
+      closed = false
+      await check(path, { ...short, symbol: 'TSLA', shares: 1, requestId: randomUUID() }, 409)
+      await check(path, { ...short, side: 'Buy', requestId: randomUUID() }, 201)
+      const final = await check('portfolio?feed=market')
+      assert.equal(final.cash, 10000000)
+      assert.equal(final.positions.length, 0)
+      assert.equal(final.orders[0].reservedCash, 5000000)
+      console.log('Market short, retry, closed session, queue and cover checks passed')
+      return baseline
+    }
     return results
   } finally {
     await mf.dispose()

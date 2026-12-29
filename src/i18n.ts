@@ -10,6 +10,18 @@ const zh: Record<string, string> = {
   'CAD settlement · No currency conversion': '加元结算 · 无需换汇',
   'GoSmart commission': 'GoSmart 佣金',
   'USD order value': '美元订单金额',
+  'View portfolio': '查看投资组合',
+  'View chart': '查看图表',
+  'FX cost': '换汇费',
+  'Market closed. Short and cover require an open session.': '市场已休市。卖空与回补仅限交易时段。',
+  'Position changed. Close and review again.': '持仓发生变化，请关闭后重新确认。',
+  Short: '卖空',
+  Cover: '回补',
+  'Collateral required': '所需保证金',
+  'Immediate only. Short proceeds and 100% matching cash are locked until cover. Losses can exceed collateral. No borrow fees or margin calls.':
+    '仅限即时交易。卖空所得和等额现金会冻结至回补。损失可能超过保证金。模拟不收借券费，也不追缴保证金。',
+  'Close the opposite position and cancel pending orders for this symbol first.':
+    '请先平掉反向持仓，并取消该证券的待执行委托。',
   'Trading market': '交易市场',
   'Canadian search unavailable. Showing loaded matches.': '加拿大搜索暂不可用，仅显示已加载的结果。',
   'Canadian search includes listings beyond Most active.': '加拿大搜索也涵盖最活跃列表以外的证券。',
@@ -179,11 +191,11 @@ const zh: Record<string, string> = {
   History: '交易记录',
   'Realized P&L': '已实现盈亏',
   'Share realized gains and losses': '公开已实现盈亏',
-  'Show dollar and percentage results for past and future Market sells. Viewers may infer trade sizes and average costs.':
-    '显示行情账户过去及未来每笔卖出的盈亏金额和百分比。其他人可能据此推算交易股数和平均成本。',
+  'Show dollar and percentage results for past and future Market sells and covers. Viewers may infer trade sizes and average costs.':
+    '显示行情账户过去及未来每笔卖出及回补的盈亏金额和百分比。其他人可能据此推算交易股数和平均成本。',
   'Share Market trade history': '公开行情账户交易记录',
-  'Anyone can see past and future fills including symbol, buy or sell, price and time. Share counts are omitted.':
-    '任何人都可查看过去和未来成交的代码、买卖方向、价格和时间。不显示股数。',
+  'Anyone can see past and future fills including symbol, buy, sell, short or cover, price and time. Share counts are omitted.':
+    '任何人都可查看过去和未来成交的代码、买卖或卖空回补方向、价格和时间。不显示股数。',
   'View trade history': '查看交易记录',
   'Hide trade history': '收起交易记录',
   'Trade history is private.': '交易记录未公开。',
@@ -197,8 +209,8 @@ const zh: Record<string, string> = {
   'Display name': '显示名称',
   'Language / 语言': '语言 / Language',
   'Show me in public rankings': '加入公开排行榜',
-  'Anyone can see your rank, display name, total Market portfolio value, holding symbols and pending buy and sell rules. Cash and share counts are omitted. Trade history is optional.':
-    '任何人都能看到你的排名、显示名称、行情账户总资产、持仓代码及待执行的买卖规则。不显示现金余额和股数。你可选择是否公开交易记录。',
+  'Anyone can see your rank, display name, total Market portfolio value, long and short holding symbols and pending buy and sell rules. Cash and share counts are omitted. Trade history is optional.':
+    '任何人都能看到你的排名、显示名称、行情账户总资产、多空持仓代码及待执行的买卖规则。不显示现金余额和股数。你可选择是否公开交易记录。',
   'Save profile': '保存设置',
   Advanced: '高级设置',
   'Practice on historical daily closes in a separate account.': '在独立账户中使用历史收盘价练习交易。',
