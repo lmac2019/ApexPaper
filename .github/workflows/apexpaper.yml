@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      deploy:
+        description: Publish the tested main commit to production
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,6 +26,12 @@ jobs:
       group: checks-${{ github.workflow }}-${{ github.ref }}
       cancel-in-progress: true
     steps:
+      - name: Check deployment configuration
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          READY: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+          AUTO: ${{ vars.APEXPAPER_AUTO_DEPLOY == 'true' }}
+        run: echo "Cloudflare secrets configured=$READY automatic deploy=$AUTO"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -36,7 +47,7 @@ jobs:
         run: npm run check:deploy
       - run: ./node_modules/.bin/playwright install --with-deps chromium
       - name: Compare against archived M33 with disposable accounts
-        if: github.ref == 'refs/heads/rebuild/m33' || github.head_ref == 'rebuild/m33'
+        if: github.event_name != 'pull_request' || github.head_ref == 'rebuild/m33'
         run: |
           node scripts/local.mjs deploy --dry-run --outdir .wrangler/compare
           node scripts/compare-m33.mjs --browser
@@ -45,7 +56,10 @@ jobs:
 
   deploy:
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.APEXPAPER_AUTO_DEPLOY == 'true'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' && vars.APEXPAPER_AUTO_DEPLOY == 'true') ||
+       (github.event_name == 'workflow_dispatch' && inputs.deploy))
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency:
@@ -73,6 +87,7 @@ jobs:
           set -euo pipefail
           : "${CLOUDFLARE_API_TOKEN:?Missing Cloudflare API token}"
           : "${CLOUDFLARE_ACCOUNT_ID:?Missing Cloudflare account ID}"
+          ./node_modules/.bin/wrangler d1 time-travel info apexpaper --json | jq -e '.bookmark | length > 0' >/dev/null
           ./node_modules/.bin/wrangler d1 migrations apply apexpaper --remote
           ./node_modules/.bin/wrangler deploy
       - name: Check production session endpoint
