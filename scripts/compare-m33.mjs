@@ -139,7 +139,13 @@ async function inspect(mf, cookie, archived) {
       })
       for (const account of ['practice', 'cad']) {
         await page.goto(origin + '/?view=' + account + (account === 'cad' ? '#cad' : ''))
-        await page.locator('.totalRow').first().waitFor({ state: 'attached', timeout: 8000 })
+        // The row mounts before the signed-in wallet and position marks resolve.
+        // Wait for a dollar amount on both clients, then compare the entire label.
+        await page
+          .locator('.totalRow')
+          .filter({ hasText: /\$[\d,]+\.\d{2}/ })
+          .first()
+          .waitFor({ state: 'attached', timeout: 8000 })
         await page.locator('.chart').first().waitFor({ state: 'attached', timeout: 8000 })
         const screen = async () =>
           page.evaluate(() => ({
