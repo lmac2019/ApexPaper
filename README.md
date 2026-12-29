@@ -1,6 +1,6 @@
 # ApexPaper
 
-> **Recovery notice (2026-12-28)** — This checkout partially reconstructs M33 from M24 and the compiled backup. See the [GoSmart trading desk](docs/GOSMART.md). Avoid deploying it over production. See [progress](PROGRESS.md) and the `recovery/m33` branch for the compiled backup.
+> The editable M33 rebuild includes [GoSmart](docs/GOSMART.md), buying power reservations and paper short selling. See the [feature comparison](docs/M33_COMPARISON.md) and [release status](PROGRESS.md) for verified behavior and deployment progress.
 
 A personal paper trading app for a small group. React, Vite and TypeScript power the UI. A Hono Worker serves the API with Better Auth, Drizzle and Cloudflare D1. All trades use virtual cash and stay inside ApexPaper.
 
@@ -64,7 +64,7 @@ Charts use solid vertical lines for completed trades and dotted green buy or red
 - Immediate market orders use the latest reported price fetched on confirmation. It does not model the bid/ask spread, fees, partial fills, splits, individual stock dividends, slippage, leveraged buying or a brokerage connection. Historical highs and lows on the chart are based on sampled prices.
 - Amounts are recorded in integer cents. A D1 trigger checks funds and shares and updates cash and remaining cost basis in the same transaction as the fill. An account-scoped unique request ID handles retries. Each account's history is loaded together, which suits small personal accounts.
 
-## Paper short selling on the rebuild branch
+## Paper short selling
 
 In **Practice** or **US Market**, choose a stock or ETF with no long position or pending orders. Choose **Short**, enter whole shares, review, and confirm. Choose **Cover** from the chart or the holding to buy back some or all shares. Market shorts require a fresh regular-session quote. Practice is available anytime. Short and cover orders execute immediately without queuing or automatic rules. GoSmart and Replay remain long-only.
 

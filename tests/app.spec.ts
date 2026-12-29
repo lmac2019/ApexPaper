@@ -73,7 +73,7 @@ test('personal account, watchlist, buy and sell, chart, sign back in', async ({ 
   await page.getByText('S&P 500', { exact: true }).click()
   await page.locator('.recent tbody tr').first().click()
   await expect(page.locator('.ticket h2')).toHaveText('Trade AAPL')
-  await page.locator('.chart').focus()
+  await expect(page.locator('.chart')).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(page.locator('.trade-tip')).toBeVisible()
   await page.keyboard.press('Escape')

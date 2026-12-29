@@ -1,6 +1,6 @@
 import { useText } from './i18n'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { X, Star, Search as Glass } from 'lucide-react'
+import { useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 'react'
+import { ChevronDown, X, Star, Search as Glass } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { api } from './api'
 import { percent, usd, type Instrument, type Feed } from '../shared'
@@ -246,4 +246,40 @@ export function Search({
       )}
     </div>
   )
+}
+
+export function MarketShortcuts({ total }: { total: boolean }) {
+  const tr = useText()
+  return (
+    <>
+      {!total && (
+        <button
+          className="link tradeJump"
+          onClick={() => document.querySelector('.layout .ticket')?.scrollIntoView({ block: 'center' })}
+        >
+          {tr('Buy')} / {tr('Sell')} ↓
+        </button>
+      )}
+      <button id="jump" className="link" onClick={() => document.getElementById('list')?.scrollIntoView()}>
+        {tr('Stock list ')}
+        <ChevronDown className="i" />
+      </button>
+    </>
+  )
+}
+
+// A user selection may resolve from cache or finish after navigation.
+// Consume each request once so background quote refreshes never move focus.
+export function useChartNavigation(active: boolean, loading: boolean) {
+  const [request, setRequest] = useState(0)
+  const handled = useRef(0)
+  useLayoutEffect(() => {
+    if (handled.current === request || (active && loading)) return
+    handled.current = request
+    if (!active) return
+    const panel = document.querySelector('.layout .quote')
+    panel?.querySelector<HTMLElement>('.chart')?.focus({ preventScroll: true })
+    panel?.scrollIntoView({ block: 'start' })
+  }, [active, loading, request])
+  return () => setRequest((n) => n + 1)
 }

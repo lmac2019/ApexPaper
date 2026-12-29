@@ -12,7 +12,7 @@ import { Chart } from './Chart'
 import { api, client, quoteOptions } from './api'
 import { useText } from './i18n'
 import { createPortal } from 'react-dom'
-import { Modal, Pair, Search } from './ui'
+import { Modal, Pair, Search, MarketShortcuts, useChartNavigation } from './ui'
 import { cadDayChange, cadStart, maxUsdShares, settleUsd, usListing, type CadBook } from '../cad'
 import { usd, percent, type Profile, type RankedStock, type Side, type Period, type Quote } from '../shared'
 import './cad.css'
@@ -154,6 +154,7 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
     onSuccess: () => client.invalidateQueries({ queryKey: ['cad', owner] }),
     onError: (e) => say(e.message),
   })
+  const focusChart = useChartNavigation(markets, !showTotal && stock.isPending)
   const monitored = [
     ...new Set([
       ...b.holdings.map((p) => p.symbol),
@@ -227,7 +228,10 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
   }
   function choose(s: string, action?: Side, time?: number) {
     selectSymbol(s, action, time)
-    if (!action) go('Markets')
+    if (!action) {
+      focusChart()
+      go('Markets')
+    }
   }
   function selectSymbol(s: string, action?: Side, time?: number) {
     if (usListing(s) !== usListing(symbol)) {
@@ -443,14 +447,9 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
       {page === 'History' && history}
       {markets && (
         <>
-          {!showTotal && (
-            <button
-              className="link tradeJump"
-              onClick={() => document.querySelector('.layout .ticket')?.scrollIntoView({ block: 'center' })}
-            >
-              {tr('Buy')} / {tr('Sell')} ↓
-            </button>
-          )}
+          <div className="spread">
+            <MarketShortcuts total={showTotal} />
+          </div>
           <div className="layout">
             <List
               owner={owner}
@@ -512,7 +511,14 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
                 }}
               />
             ) : (
-              <div className="card quote empty">{stock.error?.message ?? tr('Loading chart…')}</div>
+              <div className="card quote empty">
+                {stock.error?.message ?? tr('Loading chart…')}
+                {stock.isError && (
+                  <button className="link" onClick={() => stock.refetch()}>
+                    {tr('Retry quote')}
+                  </button>
+                )}
+              </div>
             )}
             {!showTotal && <section className="card ticket">{ticket('qty')}</section>}
           </div>

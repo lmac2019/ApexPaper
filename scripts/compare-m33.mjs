@@ -152,6 +152,10 @@ async function inspect(mf, cookie, archived) {
             amount: document.querySelector('.totalRow')?.textContent,
           }))
         const stock = await screen()
+        if (width === 360) {
+          await page.locator('.tradeJump').click({ timeout: 8000 })
+          await page.locator('#jump').click({ timeout: 8000 })
+        }
         await page
           .locator('.totalRow')
           .first()
@@ -217,6 +221,28 @@ async function inspect(mf, cookie, archived) {
           .first()
           .waitFor({ state: 'attached', timeout: 8000 })
       }
+      await page.evaluate(() => localStorage.clear())
+      await page.goto(origin + '/?view=playback#replay')
+      const resume = () => page.locator('.replay-saved button').first().click({ timeout: 8000 })
+      await resume()
+      const progress = page.locator('.replay progress')
+      const initial = Number(await progress.getAttribute('value', { timeout: 8000 }))
+      const control = (name) => page.getByRole('button', { name, exact: true }).click({ timeout: 8000 })
+      await control('Next day')
+      assert.equal(Number(await progress.getAttribute('value')), initial + 1)
+      await control('5×')
+      await control('Play')
+      await page.waitForFunction(
+        (start) => document.querySelector('.replay progress')?.value > start + 1,
+        initial,
+        { timeout: 8000 },
+      )
+      await control('Pause')
+      const paused = await progress.getAttribute('value')
+      await control('Replays')
+      await resume()
+      assert.equal(await progress.getAttribute('value'), paused)
+      console.log('Replay step, play, pause and resume passed at ' + width)
       assert.deepEqual(errors, [])
       await page.close()
     }
@@ -380,7 +406,18 @@ async function run(script, archived = false) {
     await check('cad/trade', sell)
     await check('cad/portfolio')
     await check('portfolio?feed=market')
-    if (process.argv.includes('--browser')) await inspect(mf, cookie, archived)
+    if (process.argv.includes('--browser')) {
+      const extended = Array.from({ length: 150 }, (_, i) => ({
+        time: bars[0].time + day * i,
+        price: 9000 + i,
+        benchmark: 10000 + i,
+      }))
+      await db
+        .prepare('UPDATE replay_sessions SET bars=? WHERE id=?')
+        .bind(JSON.stringify(extended), replayId)
+        .run()
+      await inspect(mf, cookie, archived)
+    }
     closed = true
     await check(
       'orders',
@@ -425,6 +462,19 @@ async function run(script, archived = false) {
     assert.equal(summary.account.fees, 63000)
     assert.equal(summary.account.cash, long.cash)
     assert.ok(summary.account.history.every((t) => !('requestId' in t)))
+    const ownerCookie = cookie
+    await check('profile', {
+      language: 'en',
+      name: 'Fixture',
+      published: true,
+      shareValue: true,
+      shareHistory: true,
+      shareResults: false,
+    })
+    await db
+      .prepare('UPDATE profile_settings SET historyKey=? WHERE publicName=?')
+      .bind(historyId, 'Fixture')
+      .run()
     const other = await mf.dispatchFetch(origin + '/api/auth/sign-up/email', {
       method: 'POST',
       headers: { origin, 'content-type': 'application/json' },
@@ -432,6 +482,14 @@ async function run(script, archived = false) {
     })
     assert.equal(other.status, 200)
     cookie = other.headers.get('set-cookie').split(';')[0]
+    const viewerCookie = cookie
+    const redacted = await check(link)
+    assert.ok(redacted.trades.length > 0)
+    assert.ok(redacted.trades.every((t) => !('realized' in t) && !('shares' in t)))
+    cookie = ownerCookie
+    await check('profile', { language: 'en', name: 'Fixture', published: false })
+    cookie = viewerCookie
+    assert.equal((await check(link)).trades.length, 0)
     assert.equal((await check('cad')).account, null)
     await check('cad/portfolio', undefined, 409)
     assert.equal((await check('portfolio?feed=practice')).trades.length, 0)

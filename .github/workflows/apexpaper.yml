@@ -27,11 +27,12 @@ jobs:
       cancel-in-progress: true
     steps:
       - name: Check deployment configuration
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         env:
-          READY: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
           AUTO: ${{ vars.APEXPAPER_AUTO_DEPLOY == 'true' }}
-        run: echo "Cloudflare secrets configured=$READY automatic deploy=$AUTO"
+        run: echo "Cloudflare token configured=$HAS_TOKEN account configured=$HAS_ACCOUNT automatic deploy=$AUTO"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -90,5 +91,18 @@ jobs:
           ./node_modules/.bin/wrangler d1 time-travel info apexpaper --json | jq -e '.bookmark | length > 0' >/dev/null
           ./node_modules/.bin/wrangler d1 migrations apply apexpaper --remote
           ./node_modules/.bin/wrangler deploy
-      - name: Check production session endpoint
-        run: curl --fail --silent --show-error --max-time 15 --retry 3 -o /dev/null https://apexpaper.tradepractice.workers.dev/api/me
+      - name: Check the live session API and frontend release
+        run: |
+          set -euo pipefail
+          origin=https://apexpaper.tradepractice.workers.dev
+          curl -fsS --max-time 15 --retry 3 "$origin/api/me" | jq -e '.user == null and .defaultFeed == "market"' >/dev/null
+          asset=$(grep -oE '/assets/index-[a-zA-Z0-9_-]+[.]js' dist/index.html)
+          for attempt in 1 2 3 4 5; do
+            if curl -fsS --max-time 15 "$origin/?release=$GITHUB_SHA" | grep -Fq "$asset"; then
+              curl -fsS --max-time 15 "$origin$asset" | cmp - "dist$asset"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Expected release asset was not served"
+          exit 1

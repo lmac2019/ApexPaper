@@ -41,7 +41,7 @@ import { Replay } from './Replay'
 import { Records, type Page } from './Records'
 import { Orders } from './Orders'
 import { Trade } from './Trade'
-import { Change, Metric, Modal, Search } from './ui'
+import { Change, Metric, Modal, Search, MarketShortcuts, useChartNavigation } from './ui'
 
 const empty: Portfolio = { cash: initialCash, positions: [], favorites: [], trades: [] }
 const pages = {
@@ -165,6 +165,7 @@ function Dashboard({ profile }: { profile: Profile }) {
     enabled: active && !showTotal,
     refetchInterval: () => refreshDelay(feed, auto),
   })
+  const focusChart = useChartNavigation(active, !showTotal && stock.isPending)
   const monitored =
     page === 'CAD' || page === 'Replay' || page === 'Rankings'
       ? []
@@ -245,6 +246,7 @@ function Dashboard({ profile }: { profile: Profile }) {
     change(s)
     remember(feed + '-symbol', s)
     setPeriod(tradePeriod(time))
+    focusChart()
     go('Markets')
   }
   function switchFeed() {
@@ -392,16 +394,7 @@ function Dashboard({ profile }: { profile: Profile }) {
                   <CircleHelp size={17} />
                 </button>
               </div>
-              {active && (
-                <button
-                  id="jump"
-                  className="link"
-                  onClick={() => document.getElementById('list')?.scrollIntoView()}
-                >
-                  {tr('Stock list ')}
-                  <ChevronDown className="i" />
-                </button>
-              )}
+              {active && <MarketShortcuts total={showTotal} />}
               <div className="row summary">
                 <Metric label={tr('Portfolio value')}>{complete ? usd(value) : '—'}</Metric>
                 <Metric label={tr('Total return')}>
