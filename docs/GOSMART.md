@@ -2,7 +2,7 @@
 
 ## Reconstructed trading desk
 
-Sign in, select **+ Open CAD account**, then select **+ Open account** beside RBC GoSmart. Use **Switch account** or My account to return to US Market or Practice.
+Sign in and select your initials to open **My account → Trading accounts**. Select **+ Open account** beside RBC GoSmart. Return to the same menu to switch accounts.
 
 Within GoSmart, select **Canada · CAD** or **US · USD + FX** to change the chart, search, most active list and Analyze data. The starting symbols are RY.TO and AAPL. Both venues use the same CAD cash and watchlist. Max checks the available CAD balance after rounding both conversion and fees at each applicable tier.
 

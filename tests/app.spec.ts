@@ -799,7 +799,7 @@ test('CAD account opens once and reviews Canadian and US fees on mobile', async 
   await page.getByRole('button', { name: 'My account' }).click()
   await page.getByRole('button', { name: /RBC GoSmart/ }).click()
   await expect(page.getByText('C$100,000.00').first()).toBeVisible()
-  await expect(page.locator('.accountSwitch')).toContainText('Switch account')
+  await expect(page.getByRole('button', { name: /Switch account/ })).toHaveCount(0)
   await page.getByText('Compare US currency conversion costs').click()
   await page.getByLabel('Trade amount (USD)').fill('25000')
   await expect(page.locator('.cadFx')).toContainText('C$400.00')
@@ -929,7 +929,8 @@ test('CAD navigation keeps Analyze, order reviews, history and portfolio separat
   await page.route('**/api/performance?*', (route) =>
     route.fulfill({ json: [{ symbol: 'AAPL', month: [9900], annual: [9900], year: 9000, week: 10000 }] }),
   )
-  await page.getByRole('button', { name: /Open CAD account/ }).click()
+  await expect(page.getByRole('button', { name: /Open CAD account/ })).toHaveCount(0)
+  await button('My account').click()
   await page.getByRole('button', { name: /RBC GoSmart/ }).click()
   await button('Analyze').click()
   await expect(page).toHaveURL(/#cad\/analyze$/)
@@ -974,7 +975,7 @@ test('CAD navigation keeps Analyze, order reviews, history and portfolio separat
   await button('Rankings').click()
   await expect(page.getByText('Private CAD account')).toBeVisible()
   await expect(page.getByText('Rankings use your USD Market account only.')).toBeVisible()
-  await page.locator('.accountSwitch').click()
+  await button('My account').click()
   await page.locator('dialog .accountChoice').filter({ hasText: 'Practice' }).click()
   await expect(page.locator('.cad')).toHaveCount(0)
   await expect(page.locator('.summary')).toContainText('$100,000.00')

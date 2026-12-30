@@ -336,16 +336,6 @@ function Dashboard({ profile }: { profile: Profile }) {
         </div>
       </header>
       <main className="wrap">
-        {user && (
-          <button className="accountSwitch" aria-haspopup="dialog" onClick={() => open(true)}>
-            <span aria-hidden="true">⇄</span>
-            <span>
-              <small>{cadSelected ? 'CAD · RBC GoSmart' : 'USD · ' + label}</small>
-              <strong>{tr(profile.hasCad || cadSelected ? 'Switch account' : '+ Open CAD account')}</strong>
-            </span>
-            <span aria-hidden="true">⌄</span>
-          </button>
-        )}
         {page === 'CAD' ? (
           <Cad
             searchSlot={searchSlot}

@@ -201,7 +201,7 @@ async function inspect(mf, cookie, archived) {
         const nav = (name) =>
           page.locator('nav button').filter({ hasText: name }).first().click({ timeout: 8000 })
         if (account === 'cad') {
-          await page.locator('.accountSwitch').click({ timeout: 8000 })
+          await page.getByRole('button', { name: 'My account', exact: true }).click({ timeout: 8000 })
           for (const name of ['US Market', 'RBC GoSmart']) {
             await page.locator('dialog button').filter({ hasText: name }).first().waitFor({ timeout: 8000 })
           }

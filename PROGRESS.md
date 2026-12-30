@@ -4,6 +4,8 @@
 
 ## Resume here
 
+**2026-12-30 UTC · Account navigation.** Removed the standalone Switch account and Open CAD account button in src/main.tsx. Account opening and switching remain under My account. Updated the browser checks and GoSmart guide. Build and both focused CAD browser tests passed locally. Verify the main deployment and live bundle. Previous [automatic release](https://github.com/lmac2019/ApexPaper/actions/runs/52664256177) passed.
+
 **2026-12-30 UTC · Released through GitHub.** [Production release](https://github.com/lmac2019/ApexPaper/actions/runs/52663694477) of 42877e7 passed 42 unit and integration tests, 142 M33 comparisons and 24 browser tests. Verified the live bundle, anonymous session, closed NVDA chart, 100% traffic and no pending migrations. Moved the credential check into the deploy job and enabled automatic releases on successful main pushes unless explicitly paused. Check the latest main workflow for the current Worker version. Monitor scheduled orders and ETF credits in the next eligible session.
 
 **2026-12-30 UTC · GitHub environment.** [Main](https://github.com/lmac2019/ApexPaper/actions/runs/52572619493) and the [release checks](https://github.com/lmac2019/ApexPaper/actions/runs/52663125098) passed 42 tests, 142 comparisons and 24 browser tests. The deploy job lacked access to the environment secrets and stopped before migrations. Bound only the deploy job to the ApexPaper environment. Verify the new dispatch, live bundle and migration list.

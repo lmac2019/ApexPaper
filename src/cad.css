@@ -65,7 +65,6 @@
 .cad .primary {
   margin-top: 16px;
 }
-.accountSwitch,
 .accountChoice {
   display: flex;
   gap: 12px;
@@ -75,12 +74,6 @@
   border-radius: 12px;
   padding: 10px 14px;
 }
-.accountSwitch {
-  margin: 16px auto 0;
-  color: white;
-  background: var(--blue);
-}
-.accountSwitch small,
 .accountChoice small {
   display: block;
   color: inherit;
