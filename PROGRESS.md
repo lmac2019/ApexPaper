@@ -4,6 +4,8 @@
 
 ## Resume here
 
+**2026-12-30 UTC · Analyze cancellations.** Updated src/Analyze.tsx and src/analyze.css to show Cancel alone for unowned pending symbols or to the right of Sell for holdings. Hover and focus show quantities and amounts by side. The dialog keeps individual cancellation. The new tests/app.spec.ts flow passed at 320, 360, 800 and 1280 pixels locally. Check main CI and the live bundle. The previous [deployment](https://github.com/lmac2019/ApexPaper/actions/runs/52665843434) passed after the bundle retry fix.
+
 **2026-12-30 UTC · Standalone switch removed in production.** [Release 13b39cb](https://github.com/lmac2019/ApexPaper/actions/runs/52665238467) passed 42 tests, 142 comparisons and 24 browser tests. Worker published at 100% traffic. Initial CI asset check failed but independent download matched dist byte for byte and /api/me succeeded. Updated the workflow to decode compressed responses and retry both HTML and bundle checks. Check the latest automatic release.
 
 **2026-12-30 UTC · Account navigation.** Removed the standalone Switch account and Open CAD account button in src/main.tsx. Account opening and switching remain under My account. Updated the browser checks and GoSmart guide. Build and both focused CAD browser tests passed locally. Verify the main deployment and live bundle. Previous [automatic release](https://github.com/lmac2019/ApexPaper/actions/runs/52664256177) passed.

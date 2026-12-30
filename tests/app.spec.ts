@@ -1064,3 +1064,89 @@ test('short and cover persist in Practice without spending sale proceeds', async
   expect(closed.cash).toBe(opened.cash - closed.trades[0].price * 6 - closed.trades[1].price * 4)
   expect((await (await page.request.get('/api/portfolio?feed=market')).json()).trades).toEqual([])
 })
+
+test('Analyze lines up Sell and Cancel and previews only pending orders for that symbol', async ({
+  page,
+}) => {
+  const time = Date.now()
+  const stocks = ['NVDA', 'AAPL', 'MSFT'].map((symbol) => ({
+    symbol,
+    name: symbol,
+    type: 'Stock',
+    time,
+    price: 11000,
+    previous: 10000,
+    volume: 500,
+  }))
+  const orders = [
+    { symbol: 'AAPL', side: 'Buy', shares: 3, reservedCash: 33000 },
+    { symbol: 'NVDA', side: 'Sell', shares: 2, target: 15000 },
+    { symbol: 'NVDA', side: 'Buy', shares: 1, reservedCash: 9000 },
+    { symbol: 'NVDA', side: 'Sell', shares: 1 },
+    { symbol: 'AAPL', side: 'Buy', shares: 99, reservedCash: 990000 },
+  ].map((o, i) => ({
+    ...o,
+    id: String(i),
+    created: time,
+    kind: o.target ? 'price' : 'open',
+    direction: 'above',
+    status: i === 4 ? 'cancelled' : 'pending',
+  }))
+  await page.route('**/api/me', (r) =>
+    r.fulfill({ json: { user: { id: 'test', name: 'Tester' }, defaultFeed: 'market' } }),
+  )
+  await page.route('**/api/active?*', (r) => r.fulfill({ json: stocks }))
+  await page.route('**/api/performance?*', (r) => r.fulfill({ json: [] }))
+  await page.route('**/api/discover?*', (r) =>
+    r.fulfill({ json: { stocks: [], more: false, moreStocks: false } }),
+  )
+  await page.route('**/api/portfolio?*', (r) =>
+    r.fulfill({
+      json: {
+        cash: 10000000,
+        orders,
+        positions: [{ symbol: 'NVDA', shares: 5, basis: 50000 }],
+        favorites: [],
+        trades: [],
+      },
+    }),
+  )
+  await page.route('**/api/orders/0/cancel?feed=market', (r) => {
+    orders[0].status = 'cancelled'
+    return r.fulfill({ json: { ok: true } })
+  })
+  await page.goto('/#analyze')
+  const table = page.locator('.performance')
+  const button = (name: string) => table.getByRole('button', { name, exact: true })
+  const sell = button('Sell NVDA'),
+    cancel = button('Cancel orders for NVDA'),
+    buyPending = button('Cancel orders for AAPL')
+  await expect(buyPending).toBeVisible()
+  await expect(button('Buy AAPL')).toHaveCount(0)
+  await expect(button('Buy MSFT')).toBeVisible()
+  await cancel.hover()
+  const tip = cancel.getByRole('tooltip')
+  await expect(tip).toContainText('Sell · Shares 3')
+  await expect(tip).toContainText('Estimated total $410.00')
+  await expect(tip).toContainText('Reserved cash $90.00')
+  await buyPending.focus()
+  await expect(buyPending.getByRole('tooltip')).toContainText('Reserved cash $330.00')
+  await page.keyboard.press('Escape')
+  await expect(buyPending.getByRole('tooltip')).toHaveCount(0)
+  for (const width of [1280, 800, 360, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    const left = await sell.boundingBox(),
+      right = await cancel.boundingBox()
+    expect(left!.y).toBe(right!.y)
+    expect(left!.x + left!.width).toBeLessThan(right!.x)
+    expect(right!.x + right!.width).toBeLessThanOrEqual(width)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  }
+  await buyPending.click()
+  await expect(page.locator('dialog .pending-choice')).toHaveCount(1)
+  await expect(page.locator('dialog')).toContainText('Reserved cash $330.00')
+  await page.getByRole('button', { name: 'Cancel order', exact: true }).click()
+  await expect(button('Buy AAPL')).toBeVisible()
+  await expect(buyPending).toHaveCount(0)
+  await expect(cancel).toBeVisible()
+})

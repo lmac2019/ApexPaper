@@ -1,6 +1,6 @@
 import { BondBoard } from './Funds'
 import { useText } from './i18n'
-import { useEffect, useCallback, useLayoutEffect, useState } from 'react'
+import { useEffect, useCallback, useLayoutEffect, useState, useId } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, ChevronsUpDown, RefreshCw, Search } from 'lucide-react'
 import {
@@ -14,6 +14,7 @@ import {
   type RankedStock,
   type PriceHistory,
   type Portfolio,
+  type MarketOrder,
 } from '../shared'
 import { api, quoteOptions } from './api'
 import { type Paging, indexNames, MoreRows, Spark, volume, withIndexFundsFirst } from './discovery'
@@ -172,6 +173,86 @@ export function QuickTicket({
     </Modal>
   )
 }
+function PendingAmount({ orders, price }: { orders: MarketOrder[]; price?: number }) {
+  const tr = useText()
+  let total = 0
+  for (const order of orders) {
+    if (order.reservedCash) total += order.reservedCash
+    else {
+      const unit = order.target ?? price
+      if (!unit) return null
+      total += unit * order.shares
+    }
+  }
+  return (
+    <span>
+      {tr(orders.every((o) => o.reservedCash) ? 'Reserved cash' : 'Estimated total')} {usd(total)}
+    </span>
+  )
+}
+
+function PendingSummary({ orders, price }: { orders: MarketOrder[]; price?: number }) {
+  const tr = useText()
+  return (['Buy', 'Sell'] as const).map((side) => {
+    const group = orders.filter((o) => o.side === side)
+    if (!group.length) return null
+    const shares = group.reduce((n, o) => n + o.shares, 0)
+    return (
+      <span className="pending-summary" key={side}>
+        <strong>
+          {tr(side)} · {tr('Shares')} {shares.toLocaleString()}
+        </strong>
+        <PendingAmount orders={group} price={price} />
+      </span>
+    )
+  })
+}
+
+function CancelButton({
+  symbol,
+  orders,
+  price,
+  open,
+}: {
+  symbol: string
+  orders: MarketOrder[]
+  price?: number
+  open: () => void
+}) {
+  const tr = useText()
+  const id = useId()
+  const [placement, show] = useState<'above' | 'below'>()
+  function preview(button: HTMLButtonElement) {
+    show(button.getBoundingClientRect().top < 165 ? 'below' : 'above')
+  }
+  return (
+    <button
+      className="browse-buy listing-cancel"
+      aria-label={tr('Cancel orders for ') + symbol}
+      aria-describedby={id}
+      aria-haspopup="dialog"
+      onMouseEnter={(e) => preview(e.currentTarget)}
+      onMouseLeave={() => show(undefined)}
+      onFocus={(e) => preview(e.currentTarget)}
+      onBlur={() => show(undefined)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') show(undefined)
+      }}
+      onClick={() => {
+        show(undefined)
+        open()
+      }}
+    >
+      {tr('Cancel')}
+      <span id={id} role="tooltip" hidden={!placement} className="pending-preview" data-placement={placement}>
+        {tr('Pending orders · ')}
+        {symbol}
+        <PendingSummary orders={orders} price={price} />
+      </span>
+    </button>
+  )
+}
+
 export function Analyze(props: Props) {
   const tr = useText()
 
@@ -195,10 +276,17 @@ export function Analyze(props: Props) {
   const more = useCallback(() => setLimit((n) => n + batchSize), [])
   const [ticket, setTicket] = useState<{ symbol: string; side: Side }>()
   const [cancelSymbol, setCancelSymbol] = useState('')
-  const pending = (portfolio.orders ?? []).filter((o) => o.status === 'pending')
+  const pending = new Map<string, MarketOrder[]>()
+  for (const order of portfolio.orders ?? []) {
+    if (order.status !== 'pending') continue
+    const group = pending.get(order.symbol) ?? []
+    group.push(order)
+    pending.set(order.symbol, group)
+  }
   const owned = new Map(portfolio.positions.map((p) => [p.symbol, p.shares]))
-  const personal = [...new Set([...owned.keys(), ...pending.map((o) => o.symbol)])]
-  const cancelling = pending.filter((o) => o.symbol === cancelSymbol)
+  const personal = [...new Set([...owned.keys(), ...pending.keys()])]
+  const cancelling = pending.get(cancelSymbol) ?? []
+  const priceOf = (id: string) => stocks.find((stock) => stock.symbol === id)?.price
   const cancel = useCancelOrder((message) => {
     setCancelSymbol('')
     props.notify(message)
@@ -206,24 +294,20 @@ export function Analyze(props: Props) {
   function actions(id: string) {
     const side = (owned.get(id) ?? 0) > 0 ? 'Sell' : 'Buy'
     const label = (owned.get(id) ?? 0) < 0 ? 'Cover' : side
-    const hasOrders = pending.some((o) => o.symbol === id)
+    const orders = pending.get(id)
     return (
       <div className="listing-actions" onClick={(e) => e.stopPropagation()}>
-        <button
-          className={side === 'Buy' ? 'browse-buy' : 'browse-buy browse-sell'}
-          aria-label={tr(label) + ' ' + id}
-          onClick={() => (props.cadTrade ? props.cadTrade(id, side) : setTicket({ symbol: id, side }))}
-        >
-          {tr(label)}
-        </button>
-        {hasOrders && (
+        {(!orders || !!owned.get(id)) && (
           <button
-            className="listing-cancel"
-            aria-label={tr('Cancel orders for ') + id}
-            onClick={() => setCancelSymbol(id)}
+            className={side === 'Buy' ? 'browse-buy' : 'browse-buy browse-sell'}
+            aria-label={tr(label) + ' ' + id}
+            onClick={() => (props.cadTrade ? props.cadTrade(id, side) : setTicket({ symbol: id, side }))}
           >
-            {tr('Cancel')}
+            {tr(label)}
           </button>
+        )}
+        {orders && (
+          <CancelButton symbol={id} orders={orders} price={priceOf(id)} open={() => setCancelSymbol(id)} />
         )}
       </div>
     )
@@ -538,6 +622,9 @@ export function Analyze(props: Props) {
                   {description(o, tr)} {o.bps ? ' · ' + o.bps / 100 + '%' : ''}
                 </small>
                 <small>{new Date(o.created).toLocaleString()}</small>
+                <small>
+                  <PendingAmount orders={[o]} price={priceOf(o.symbol)} />
+                </small>
               </div>
               <button
                 disabled={cancel.isPending}

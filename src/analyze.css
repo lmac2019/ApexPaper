@@ -468,15 +468,85 @@ dialog .ticket .stepper input {
   border-top: 3px dotted currentColor;
 }
 .listing-actions {
-  display: grid;
-  gap: 3px;
-  justify-items: end;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+}
+.listing-actions .browse-buy {
+  margin-left: 0;
 }
 .listing-cancel {
-  padding: 5px 0;
-  min-width: 46px;
+  position: relative;
   font-size: 12px;
-  color: var(--red);
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--edge);
+}
+.listing-cancel:hover {
+  background: var(--red);
+  border-color: transparent;
+}
+.pending-preview {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 5;
+  width: max-content;
+  max-width: min(260px, 80vw);
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: #15223a;
+  color: #fff;
+  border: 1px solid #42516b;
+  box-shadow: 0 4px 14px #0002;
+  text-align: left;
+  white-space: normal;
+  pointer-events: none;
+  line-height: 1.5;
+  font-weight: 500;
+}
+.pending-preview[data-placement='below'] {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+.pending-summary,
+.pending-summary strong {
+  display: block;
+}
+.pending-summary {
+  margin-top: 5px;
+}
+@media (min-width: 741px) {
+  .performance:has(.browse-buy + .listing-cancel) :is(th, td):last-child {
+    width: 174px;
+  }
+}
+@media (min-width: 741px) and (max-width: 1040px) {
+  .performance:has(.browse-buy + .listing-cancel) :is(th, td):last-child {
+    width: 136px;
+  }
+  .performance .listing-actions:has(.browse-buy + .listing-cancel) button {
+    width: 56px;
+  }
+}
+@media (max-width: 740px) {
+  .performance tr:has(.browse-buy + .listing-cancel) td:first-child {
+    grid-column: span 2;
+  }
+  .performance tr:has(.browse-buy + .listing-cancel) td:last-child {
+    grid-area: 1/5/2/7;
+  }
+  .performance tr:has(.browse-buy + .listing-cancel) :is(.mark, .etf) {
+    display: none;
+  }
+  .performance .listing-actions {
+    gap: 4px;
+  }
+  .performance .listing-actions button {
+    min-width: 0;
+    font-size: 12px;
+  }
 }
 .browse-sell {
   color: var(--red);
