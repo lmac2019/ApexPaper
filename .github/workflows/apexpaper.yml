@@ -27,10 +27,9 @@ jobs:
       cancel-in-progress: true
     steps:
       - name: Check deployment configuration
-        if: github.event_name != 'pull_request'
         env:
           HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
-          HAS_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+          HAS_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' || vars.CLOUDFLARE_ACCOUNT_ID != '' }}
           AUTO: ${{ vars.APEXPAPER_AUTO_DEPLOY == 'true' }}
         run: echo "Cloudflare token configured=$HAS_TOKEN account configured=$HAS_ACCOUNT automatic deploy=$AUTO"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,6 +56,7 @@ jobs:
 
   deploy:
     needs: test
+    environment: ApexPaper
     if: >-
       github.ref == 'refs/heads/main' &&
       ((github.event_name == 'push' && vars.APEXPAPER_AUTO_DEPLOY == 'true') ||
@@ -83,7 +83,7 @@ jobs:
       - name: Apply production D1 migrations and publish Worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
           : "${CLOUDFLARE_API_TOKEN:?Missing Cloudflare API token}"

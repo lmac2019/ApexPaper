@@ -4,6 +4,8 @@
 
 ## Resume here
 
+**2026-12-30 UTC · GitHub environment.** [Main](https://github.com/lmac2019/ApexPaper/actions/runs/52572619493) and the [release checks](https://github.com/lmac2019/ApexPaper/actions/runs/52663125098) passed 42 tests, 142 comparisons and 24 browser tests. The deploy job lacked access to the environment secrets and stopped before migrations. Bound only the deploy job to the ApexPaper environment. Verify the new dispatch, live bundle and migration list.
+
 **2026-12-29 UTC · Main release.** Fast-forwarded main to the tested rebuild. The initial [main workflow](https://github.com/lmac2019/ApexPaper/actions/runs/52572216318) captured a temporary balance placeholder and reported both Cloudflare secrets missing. scripts/compare-m33.mjs now waits for a numerical balance on each client before exact comparison. Verify the new main run. GitHub needs both Actions secrets before publishing. No production changes as of this check.
 
 **2026-12-29 UTC · GitHub release preparation.** Feature checks passed locally for 142 matching API responses, playback and restored progress, cross-account revocation and redaction, both mobile shortcuts and CAD holdings. Restored focus after a chart selection and added CAD quote retry. Build and four focused browser tests passed. [GitHub branch checks](https://github.com/lmac2019/ApexPaper/actions/runs/52571284410) passed but reported incomplete Actions secrets and automatic deploy disabled. The GitHub integration receives HTTP 403 for secret management. Cloudflare still served M33 with 0011 and 0012 pending and a D1 recovery bookmark available. See [release checks](docs/M33_COMPARISON.md). Check main CI and credentials, then dispatch the [manual release](docs/DEPLOY.md) and verify live assets and migrations.
