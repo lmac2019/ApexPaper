@@ -10,8 +10,8 @@ Production releases require the tested commit to still be the tip of main. The w
 
 1. In [Environments](https://github.com/lmac2019/ApexPaper/settings/environments), select **ApexPaper** and set environment secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Scope the token to the target account with Workers Scripts Edit and D1 Edit. Keep application authentication secrets in Cloudflare.
 2. For one release, dispatch the workflow from main and select **Publish the tested main commit to production** or run `gh workflow run apexpaper.yml --ref main -f deploy=true`. Confirm the deploy job succeeded and check the live site. Manual runs from other branches cannot deploy.
-3. For automatic releases, set [repository variable](https://github.com/lmac2019/ApexPaper/settings/variables/actions) `APEXPAPER_AUTO_DEPLOY` to `true`. The next successful main push builds the tested commit, checks the branch tip, applies remote migrations, deploys the Worker and checks /api/me. Deployment jobs run one at a time.
-4. Review [Actions runs](https://github.com/lmac2019/ApexPaper/actions/workflows/apexpaper.yml). Delete the variable to stop future deployments. For an incident, check migration compatibility before rolling back the Worker in Cloudflare.
+3. Automatic releases are enabled by default. Each successful main push builds the tested commit, checks the branch tip, applies remote migrations, deploys the Worker and checks /api/me. Deployment jobs run one at a time.
+4. Review [Actions runs](https://github.com/lmac2019/ApexPaper/actions/workflows/apexpaper.yml). Set the [repository variable](https://github.com/lmac2019/ApexPaper/settings/variables/actions) `APEXPAPER_AUTO_DEPLOY` to `false` to pause automatic deployments. For an incident, check migration compatibility before rolling back the Worker in Cloudflare.
 
 ## Existing deployment
 

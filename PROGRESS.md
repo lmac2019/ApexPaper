@@ -4,6 +4,8 @@
 
 ## Resume here
 
+**2026-12-30 UTC · Released through GitHub.** [Production release](https://github.com/lmac2019/ApexPaper/actions/runs/52663694477) of 42877e7 passed 42 unit and integration tests, 142 M33 comparisons and 24 browser tests. Verified the live bundle, anonymous session, closed NVDA chart, 100% traffic and no pending migrations. Moved the credential check into the deploy job and enabled automatic releases on successful main pushes unless explicitly paused. Check the latest main workflow for the current Worker version. Monitor scheduled orders and ETF credits in the next eligible session.
+
 **2026-12-30 UTC · GitHub environment.** [Main](https://github.com/lmac2019/ApexPaper/actions/runs/52572619493) and the [release checks](https://github.com/lmac2019/ApexPaper/actions/runs/52663125098) passed 42 tests, 142 comparisons and 24 browser tests. The deploy job lacked access to the environment secrets and stopped before migrations. Bound only the deploy job to the ApexPaper environment. Verify the new dispatch, live bundle and migration list.
 
 **2026-12-29 UTC · Main release.** Fast-forwarded main to the tested rebuild. The initial [main workflow](https://github.com/lmac2019/ApexPaper/actions/runs/52572216318) captured a temporary balance placeholder and reported both Cloudflare secrets missing. scripts/compare-m33.mjs now waits for a numerical balance on each client before exact comparison. Verify the new main run. GitHub needs both Actions secrets before publishing. No production changes as of this check.
@@ -46,10 +48,10 @@
 
 ## Last verified production state
 
-| Item | Observed on 2026-12-26 UTC |
+| Item | Observed on 2026-12-30 UTC |
 | --- | --- |
-| Cloudflare | Worker `apexpaper`, version `d249ea6e-6a36-43a2-944d-574c1d365ecb`, 100% of traffic |
-| D1 | Existing `DB` binding for `apexpaper`. Migrations 0001 through [0009_sell_results.sql](migrations/0009_sell_results.sql) applied |
+| Cloudflare | Worker `apexpaper`, version `a94e995b-a7ba-4822-93eb-83d118ba922e`, 100% of traffic |
+| D1 | Existing `DB` binding for `apexpaper`. Migrations 0001 through [0012_short_sales.sql](migrations/0012_short_sales.sql) applied |
 | Accounts | Better Auth email and password. No email verification or recovery. GitHub OAuth is optional and inactive. Monitoring requires an explicit grant. |
 | Scheduler | Cloudflare confirmed registration of `* 13-20 * * MON-FRI` in UTC. The Worker checks New York trading hours and provider session times. |
 
