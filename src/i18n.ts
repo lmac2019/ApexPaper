@@ -3,6 +3,24 @@ import type { Language } from '../shared'
 
 export const LanguageContext = createContext<Language>('en')
 const zh: Record<string, string> = {
+  'Reset account': '重置账户',
+  'Confirm reset': '确认重置',
+  'Restore starting cash': '恢复初始资金',
+  'This permanently clears positions, orders, income, fees and trade history for this account only. Your watchlist, profile and other accounts stay unchanged.':
+    '这将永久清除此账户的持仓、订单、收入、费用和交易历史。自选列表、个人资料和其他账户不受影响。',
+  'Day gain/loss': '当日盈亏',
+  Select: '选择',
+  'Select all holdings': '全选持仓',
+  'Sell selected': '卖出所选持仓',
+  'Only long positions without pending sells can be sold in a batch.':
+    '仅可批量卖出没有待执行卖单的多头持仓。',
+  'Sell all shares of each selected holding. Orders are processed separately and may fill independently.':
+    '卖出所选持仓的全部股份。订单独立处理，可能仅部分订单成交。',
+  'Not submitted': '未提交',
+  'Review sales': '核对卖单',
+  'Confirm sales': '确认卖出',
+  Done: '完成',
+  'Account changed. Refresh and review.': '账户已变动，请刷新并重新核对。',
   'Only CAD stocks and ETFs on the TSX are supported.': '仅支持多伦多交易所加元股票和 ETF。',
   'Canada · CAD': '加拿大 · 加元',
   'US · USD + FX': '美国 · 美元 + 换汇',

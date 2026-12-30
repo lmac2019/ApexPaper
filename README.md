@@ -30,6 +30,14 @@ Local state lives in `.wrangler/state`. Do not commit that directory or share it
 5. Use **Buy** or **Sell** on a holding to review an order. Select a recent trade to open its stock chart. **Since fill** shows the latest price change relative to each fill, including movement after a sale. It excludes realized gains and displays a dash if the quote is unavailable. Portfolio shows unrealized changes relative to remaining position cost. Total account return includes realized and unrealized gains. A missing price leaves the corresponding valuation unavailable.
 6. Compare US market performance with VT, S&P 500 or Nasdaq Composite. GoSmart offers XEQT, VFV and ZNQ. Comparisons use local-currency price changes, with no dividend or FX adjustment. Practice retains XEQT for comparison.
 
+## Portfolio and account resets
+
+In **Portfolio**, select a column heading to sort and select it again to reverse the order. **Day gain/loss** includes the day's trades, settlement fees and credited income for each open symbol. The percentage uses opening exposure plus new purchases or short entries. The account total also includes positions closed today. Practice uses the last 24 hours. GoSmart shows values in CAD.
+
+Check holdings and choose **Sell selected** to review full-position sales. Confirm after checking estimated proceeds and any FX costs. Each order is separate. US Market queues sales outside trading hours. GoSmart requires open markets and stops the batch if an order fails. Shorts, positions with pending sales and holdings above the one-million-share order limit need individual attention. Keep the page open and check each result before retrying.
+
+In **My account**, check which account is active, then choose **Reset account** and confirm. This permanently removes its positions, orders, fills, fees and income, returns reinvestment to its default and restores US$100,000 or C$100,000. Market rankings reflect the new balance. Login, sharing settings, watchlists, other accounts and replay sessions are preserved.
+
 ## Profile and public rankings
 
 Open your initials to edit your name, select English or 简体中文 and save your profile. **Advanced** contains History and Replay. All accounts start private. Joining [Rankings](https://apexpaper.tradepractice.workers.dev/#rankings) lets anyone see your display name, rank and total virtual Market net worth (cash plus holdings). If you joined before net worth was public, opt in again to appear. Opening a row shows current long and short Market holding symbols and pending buy and sell conditions. Use a nickname if you prefer. Opting out removes your listing on the next request. Open pages normally refresh every minute.

@@ -150,6 +150,41 @@ export function Account({
     }
     switchAccount(next)
   }
+  const [resetting, setResetting] = useState(false)
+  const accountName = current === 'cad' ? 'RBC GoSmart' : tr(current === 'market' ? 'US Market' : 'Practice')
+  async function reset() {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await api('reset', { account: current, confirm: 'RESET' })
+      client.clear()
+      location.reload()
+    } catch (err) {
+      setError((err as Error).message)
+      setBusy(false)
+    }
+  }
+  if (user && resetting)
+    return (
+      <Modal title={tr('Reset account') + ' · ' + accountName} close={() => setResetting(false)} busy={busy}>
+        <p>
+          {tr('Restore starting cash')} · {current === 'cad' ? 'C$100,000' : 'US$100,000'}
+        </p>
+        <p>
+          {tr(
+            'This permanently clears positions, orders, income, fees and trade history for this account only. Your watchlist, profile and other accounts stay unchanged.',
+          )}
+        </p>
+        {error && <p role="alert">{tr(error)}</p>}
+        <button disabled={busy} className="link" onClick={() => setResetting(false)}>
+          {tr('Cancel')}
+        </button>
+        <button disabled={busy} className="primary destructive" onClick={reset}>
+          {tr('Confirm reset')}
+        </button>
+      </Modal>
+    )
   return (
     <Modal
       title={user ? tr('My account') : create ? tr('Create account') : tr('Sign in')}
@@ -187,6 +222,18 @@ export function Account({
                 </strong>
               </button>
             ))}
+            {(current !== 'cad' || profile.hasCad) && (
+              <button
+                className="reset-link"
+                disabled={busy}
+                onClick={() => {
+                  setError('')
+                  setResetting(true)
+                }}
+              >
+                {tr('Reset account')} · {accountName}
+              </button>
+            )}
           </section>
           <form className="profile-form" onSubmit={save}>
             <label>

@@ -1593,21 +1593,6 @@ code {
 .summary {
   flex-wrap: wrap;
 }
-.cad[data-page='Markets'] {
-  max-width: none;
-}
-.cad .layout .card {
-  margin: 0;
-}
-.cad .layout .list {
-  padding: 0 8px 8px;
-}
-.cad .layout .quote {
-  margin: 0;
-}
-.cad .layout .list select {
-  margin: 0;
-}
 .layout .listItem .spark {
   display: block;
   max-width: 20%;
@@ -1626,5 +1611,83 @@ code {
   }
   .intro .summary {
     row-gap: 10px;
+  }
+}
+
+.reset-link {
+  color: var(--red);
+  font-size: 13px;
+  padding: 8px 0;
+}
+.primary.destructive,
+.sell-selected {
+  background: var(--red);
+  color: white;
+  border-radius: 9px;
+  padding: 10px 14px;
+}
+.primary.destructive {
+  margin-top: 14px;
+}
+.sell-selected:disabled {
+  background: var(--edge);
+  color: var(--muted);
+  opacity: 1;
+}
+.sale-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.sale-line span {
+  text-align: right;
+}
+.sale-line small {
+  display: block;
+  color: var(--muted);
+}
+.holdings input[type='checkbox'] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--blue);
+  margin: 0 8px 0 0;
+  vertical-align: middle;
+  cursor: pointer;
+}
+.holdings :is(th, td):first-child button,
+.holdings th button {
+  display: inline-flex;
+  vertical-align: middle;
+}
+.holdings th button {
+  gap: 4px;
+  font-size: inherit;
+}
+.holdings th[aria-sort] button {
+  color: var(--blue);
+}
+.holdings tr:has(input:checked) td {
+  background: color-mix(in srgb, var(--blue) 5%, transparent);
+}
+.bottom .scroll {
+  overflow-x: auto;
+}
+@media (max-width: 740px) {
+  .holdings :is(td, th):first-child {
+    position: sticky;
+    left: 0;
+    background: white;
+    z-index: 1;
+  }
+  .dark .holdings :is(td, th):first-child {
+    background: #151f32;
+  }
+  .holdings tr:has(input:checked) td:first-child {
+    background: var(--light);
+  }
+  .dark .holdings tr:has(input:checked) td:first-child {
+    background: #1c2b49;
   }
 }

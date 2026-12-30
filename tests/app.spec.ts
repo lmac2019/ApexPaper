@@ -84,7 +84,7 @@ test('personal account, watchlist, buy and sell, chart, sign back in', async ({ 
   await page.getByRole('button', { name: 'Portfolio', exact: true }).click()
   await expect(page.locator('.totalChart .price')).toBeVisible()
   await expect(page.locator('tbody td').nth(1)).toHaveText('7')
-  await expect(page.locator('tbody .percent')).toHaveCount(1)
+  await expect(page.locator('tbody .percent')).toHaveCount(2)
   for (const side of ['Buy', 'Sell']) {
     await page.getByRole('button', { name: side + ' AAPL', exact: true }).click()
     await expect(page.getByRole('dialog')).toContainText('Trade AAPL')
@@ -1173,4 +1173,211 @@ test('Analyze keeps Buy beside Cancel until buying power runs out and preserves 
   await expect(button('Buy AAPL')).toBeVisible()
   await expect(buyPending).toHaveCount(0)
   await expect(cancel).toBeVisible()
+})
+
+test('Portfolio sorts, sells selected longs and resets only the active account', async ({ page }) => {
+  await register(page, randomUUID() + '@example.com')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const post = async (path: string, data: unknown) => {
+    const response = await page.request.post('/api/' + path, {
+      headers: { Origin: new URL(page.url()).origin },
+      data,
+    })
+    expect(response.ok(), await response.text()).toBeTruthy()
+  }
+  for (const [symbol, shares] of [
+    ['NVDA', 3],
+    ['AAPL', 2],
+    ['MSFT', 1],
+  ] as const) {
+    const { price } = await (
+      await page.request.get('/api/quote?feed=practice&symbol=' + symbol + '&period=1D')
+    ).json()
+    await post('order?feed=practice', {
+      symbol,
+      shares,
+      estimate: price,
+      side: 'Buy',
+      requestId: randomUUID(),
+    })
+  }
+  await post('favorite', { symbol: 'AAPL', save: true })
+  await post('reinvest?feed=market', { enabled: true })
+  await page.reload()
+  await button('Portfolio').click()
+  const rows = page.locator('.holdings tbody tr')
+  await expect(rows).toHaveCount(3)
+  await button('Shares').click()
+  await expect(rows.first()).toContainText('NVDA')
+  await button('Shares').click()
+  await expect(rows.first()).toContainText('MSFT')
+  await expect(rows.first().locator('.percent')).toHaveCount(2)
+  await page.setViewportSize({ width: 360, height: 800 })
+  await page.getByLabel('Select all holdings').check()
+  await page.getByLabel('Select MSFT').uncheck()
+  await button('Sell selected (2)').click()
+  await button('Review sales').click()
+  await expect(page.locator('dialog')).toContainText('NVDA × 3')
+  await button('Confirm sales').click()
+  await expect(page.locator('dialog')).toContainText('AAPL · Paper trade filled.')
+  await button('Done').click()
+  await expect(rows).toHaveCount(1)
+  await expect(rows).toContainText('MSFT')
+  await button('My account').click()
+  await button('Reset account · Practice').click()
+  await button('Cancel').click()
+  await button('Reset account · Practice').click()
+  await button('Confirm reset').click()
+  await expect(page.getByText('No open positions.')).toBeVisible()
+  const portfolio = async (feed: string) => (await page.request.get('/api/portfolio?feed=' + feed)).json()
+  expect(await portfolio('practice')).toMatchObject({
+    cash: 10000000,
+    positions: [],
+    trades: [],
+    favorites: ['AAPL'],
+  })
+  expect((await portfolio('market')).reinvest).toBe(true)
+  await post('reset', { account: 'market', confirm: 'RESET' })
+  expect((await portfolio('market')).reinvest).toBe(false)
+})
+
+test('Portfolio queues closed Market sales and excludes pending sells and shorts', async ({ page }) => {
+  const time = Date.now()
+  const positions = ['NVDA', 'AAPL', 'MSFT'].map((symbol, i) => ({
+    symbol,
+    shares: i === 2 ? -1 : 2,
+    basis: 10000,
+  }))
+  await page.route('**/api/me', (r) =>
+    r.fulfill({ json: { user: { id: 'test', name: 'Demo' }, defaultFeed: 'market' } }),
+  )
+  await page.route('**/api/portfolio?*', (r) =>
+    r.fulfill({
+      json: {
+        cash: 100000,
+        positions,
+        trades: [],
+        favorites: [],
+        orders: [
+          {
+            id: 'pending',
+            side: 'Sell',
+            status: 'pending',
+            kind: 'open',
+            created: time,
+            symbol: 'NVDA',
+            shares: 2,
+          },
+        ],
+      },
+    }),
+  )
+  await page.route('**/api/quote?*', (r) =>
+    r.fulfill({
+      json: {
+        symbol: new URL(r.request().url()).searchParams.get('symbol'),
+        time,
+        price: 10000,
+        previous: 9900,
+        points: [],
+        marketState: 'closed',
+        eligible: false,
+      },
+    }),
+  )
+  const orders: unknown[] = []
+  await page.route('**/api/orders?feed=market', (r) => {
+    orders.push(r.request().postDataJSON())
+    return r.fulfill({ json: { status: 'pending' } })
+  })
+  await page.goto('/#portfolio')
+  await expect(page.getByLabel('Select NVDA')).toBeDisabled()
+  await expect(page.getByLabel('Select MSFT')).toBeDisabled()
+  await page.getByLabel('Select all holdings').check()
+  await page.getByText('Sell selected (1)').click()
+  await page.getByText('Review sales').click()
+  await expect(page.locator('dialog')).toContainText('Queued for the next market session')
+  await page.getByText('Confirm sales').click()
+  await expect(page.locator('dialog')).toContainText('AAPL · Queued order')
+  expect(orders).toEqual([
+    expect.objectContaining({ symbol: 'AAPL', side: 'Sell', shares: 2, condition: { kind: 'open' } }),
+  ])
+})
+
+test('GoSmart batch sells in sequence using the latest version and CAD proceeds', async ({ page }) => {
+  const time = Date.now()
+  const holdings = [
+    { symbol: 'AAPL', shares: 2, basis: 20000 },
+    { symbol: 'RY.TO', shares: 1, basis: 9000 },
+  ]
+  let version = 5,
+    requestId = ''
+  await page.route('**/api/me', (r) =>
+    r.fulfill({ json: { user: { id: 'test', name: 'Demo' }, hasCad: true, defaultFeed: 'market' } }),
+  )
+  await page.route('**/api/cad/ledger', (r) =>
+    r.fulfill({
+      json: {
+        account: {
+          version,
+          holdings,
+          favorites: [],
+          cash: 9000000,
+          fees: 0,
+          history: requestId
+            ? [
+                {
+                  requestId,
+                  id: version,
+                  symbol: 'AAPL',
+                  quantity: -2,
+                  price: 10000,
+                  settled: 27540,
+                  quoteTime: time,
+                  created: time,
+                  fee: 460,
+                },
+              ]
+            : [],
+        },
+      },
+    }),
+  )
+  await page.route('**/api/series?*', (r) => r.fulfill({ json: {} }))
+  await page.route('**/api/cad/quote?*', (r) => {
+    const symbol = new URL(r.request().url()).searchParams.get('symbol')
+    return r.fulfill({
+      json: {
+        symbol,
+        time,
+        eligible: true,
+        price: 10000,
+        previous: 9900,
+        points: [],
+        ...(symbol === 'AAPL'
+          ? { currency: 'USD', fx: { rate: 14000, previous: 13900 } }
+          : { currency: 'CAD' }),
+      },
+    })
+  })
+  const sent: unknown[] = []
+  await page.route('**/api/cad/trade', (r) => {
+    const order = r.request().postDataJSON()
+    sent.push(order)
+    requestId = order.requestId
+    version++
+    holdings.shift()
+    return r.fulfill({ json: { ok: true } })
+  })
+  await page.goto('/#cad/portfolio')
+  await page.getByLabel('Select all holdings').check()
+  await page.getByText('Sell selected (2)').click()
+  await page.getByText('Review sales').click()
+  await expect(page.locator('dialog')).toContainText('C$375.40')
+  await page.getByText('Confirm sales').click()
+  await page.getByText('Done', { exact: true }).click()
+  expect(sent).toEqual([
+    expect.objectContaining({ symbol: 'AAPL', quantity: -2, rate: 14000, version: 5 }),
+    expect.objectContaining({ symbol: 'RY.TO', quantity: -1, version: 6 }),
+  ])
 })

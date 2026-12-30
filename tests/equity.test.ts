@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { equityHistory, usdDayChange, tradePeriod } from '../src/equity'
+import { positionDays, equityHistory, usdDayChange, tradePeriod } from '../src/equity'
 import { initialCash, type Fill, type Quote } from '../shared'
 import { marketOpenAt, refreshDelay } from '../src/marketCalendar'
 import { series, seriesInput } from '../worker/series'
@@ -138,4 +138,22 @@ test('trade links open a chart range covering the selected fill', () => {
     [0, 2, 10, 45, 160, 1000, 2200].map((days) => tradePeriod(now - days * 86400000, now)),
     ['1D', '1W', '1M', '3M', '1Y', '5Y', 'All'],
   )
+})
+
+test('day gain uses opening shares, intraday settlement, shorts and missing quotes', () => {
+  const quote = { price: 14000, previous: 13500, time: 5 }
+  const daily = positionDays(
+    {
+      trades: [
+        { ...buy, settled: 28460 },
+        { ...sale, settled: 13900 },
+      ],
+    },
+    2,
+  )
+  assert.deepEqual(daily('AAPL', 1, quote), { value: -560, base: 28460 })
+  assert.deepEqual(daily('AAPL', 2, quote), { value: -60, base: 41960 })
+  assert.deepEqual(daily('TSLA', -3, quote), { value: -1500, base: 40500 })
+  assert.equal(daily('TSLA', -3, { ...quote, time: 1 }), null)
+  assert.equal(daily('TSLA', 1), null)
 })

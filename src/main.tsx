@@ -24,7 +24,7 @@ import {
   type Period,
   type Portfolio,
   type Profile,
-  type Summary,
+  type Quote,
   type RankedStock,
   initialCash,
   usd,
@@ -188,7 +188,7 @@ function Dashboard({ profile }: { profile: Profile }) {
       refetchInterval: () => refreshDelay(feed, auto),
     })),
   })
-  const marks = new Map<string, Summary>()
+  const marks = new Map<string, Quote>()
   function add(s: NonNullable<typeof stock.data>) {
     const step = Math.ceil(s.points.length / 48)
     marks.set(s.symbol, { ...s, trend: s.points.filter((_, i) => i % step === 0).map((p) => p.price) })

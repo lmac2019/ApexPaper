@@ -1,3 +1,4 @@
+import { resetAccount } from './reset'
 import { series, seriesInput } from './series'
 import { canadianSources, discoverCanada } from './canada'
 import { canadianSymbol, latestListings, searchCanada, canadaMatches } from './market'
@@ -175,6 +176,17 @@ app.use('*', async (c, next) => {
 app.route('/cad', cadRoutes())
 app.route('/replays', replays)
 app.route('/orders', orders)
+
+app.post('/reset', async (c) => {
+  const { account } = z
+    .strictObject({
+      account: z.enum(['market', 'practice', 'cad']),
+      confirm: z.literal('RESET'),
+    })
+    .parse(await c.req.json())
+  await resetAccount(c.env.DB, c.get('owner'), account)
+  return c.json({ ok: true })
+})
 
 app.post('/profile', async (c) => {
   const parsed = settings.safeParse(await c.req.json())

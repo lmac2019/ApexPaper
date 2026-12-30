@@ -1,3 +1,4 @@
+import { resetAccount } from '../worker/reset'
 import { maxUsdShares, settleUsd } from '../cad'
 import { sessionRates, priorRate } from '../worker/fx'
 import { test } from 'node:test'
@@ -125,6 +126,18 @@ test('CAD ledger charges a fee once per fill, protects balances, ownership and c
   assert.equal(sold.cash, 10000000 - 4600)
   assert.equal(sold.fees, 4600)
   assert.equal(sold.holdings.length, 0)
+  await resetAccount(db, 'b', 'cad')
+  await resetAccount(db, 'a', 'market')
+  assert.deepEqual(await state(), sold)
+  await resetAccount(db, 'a', 'cad')
+  assert.deepEqual(await state(), {
+    cash: 10000000,
+    fees: 0,
+    holdings: [],
+    history: [],
+    version: 0,
+    favorites: ['ANTH.NE'],
+  })
 })
 
 test('M33 USD spread tiers, bounds and cent rounding', () => {

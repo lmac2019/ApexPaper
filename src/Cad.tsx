@@ -12,9 +12,9 @@ import { Chart } from './Chart'
 import { api, client, quoteOptions } from './api'
 import { useText } from './i18n'
 import { createPortal } from 'react-dom'
-import { Modal, Pair, Search, MarketShortcuts, useChartNavigation } from './ui'
+import { Change, Metric, Modal, Pair, Search, MarketShortcuts, useChartNavigation } from './ui'
 import { cadDayChange, cadStart, maxUsdShares, settleUsd, usListing, type CadBook } from '../cad'
-import { usd, percent, type Profile, type RankedStock, type Side, type Period, type Quote } from '../shared'
+import { usd, type Profile, type RankedStock, type Side, type Period, type Quote } from '../shared'
 import './cad.css'
 const money = (n: number) =>
   'C$' + (n / 100).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -69,12 +69,7 @@ export function Cad({
   const b = account.data?.account
   return (
     <section className="cad" data-page={page}>
-      <h1>RBC GoSmart · {tr('CAD simulator')}</h1>
-      <p>
-        {tr(
-          'Canadian and US stocks and ETFs. US trades convert to CAD on each buy and sell. Fees are estimates.',
-        )}
-      </p>
+      {!b && <h1>RBC GoSmart · {tr('CAD simulator')}</h1>}
       {!owner ? (
         <button className="primary" onClick={login}>
           {tr('Sign in')}
@@ -274,9 +269,13 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
   const ticket = (id: string) => (
     <>
       {' '}
-      <h2>
-        {symbol} · {q ? priceLabel(symbol, q.price) : '—'}
-      </h2>
+      <div className="spread">
+        <h2>
+          {tr('Trade ')}
+          {symbol}
+        </h2>
+        <span className="dim">{q ? priceLabel(symbol, q.price) : '—'}</span>
+      </div>
       {q ? (
         <>
           <p>{q.name}</p>
@@ -290,10 +289,11 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
       <button className="link" onClick={() => stock.refetch()}>
         {tr('Refresh')}
       </button>
-      <div className="cadPicks">
+      <div className="segment">
         {[false, true].map((v) => (
           <button
             key={String(v)}
+            className={v === sell ? 'active ' + (v ? 'sell' : 'buy') : ''}
             aria-pressed={v === sell}
             onClick={() => {
               side(v)
@@ -345,7 +345,17 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
   const recordProps = {
     feed: 'cad' as const,
     portfolio: { ...ledger, cash: b.cash, positions: b.holdings, favorites: b.favorites },
-    prices: new Map([...prices].map(([id, q]) => [id, { ...q, price: marketValue(q, 1) ?? 0 }])),
+    version: b.version,
+    prices: new Map(
+      [...prices].map(([id, q]) => [
+        id,
+        {
+          ...q,
+          price: marketValue(q, 1) ?? 0,
+          previous: usListing(id) ? (q.previous * (q.fx?.previous ?? 0)) / 10000 : q.previous,
+        },
+      ]),
+    ),
     select: (id: string, time?: number) => choose(id, undefined, time),
     cadTrade: choose,
     notify: say,
@@ -354,6 +364,7 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
   const holdings = (
     <Records
       {...recordProps}
+      key={page}
       home={markets}
       page="Portfolio"
       more={markets ? () => go('Portfolio') : undefined}
@@ -373,45 +384,49 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
           <Search key={venue} feed={venue} select={choose} switchFeed={() => switchVenue('market')} />,
           searchSlot,
         )}
-      {(markets || page === 'Analyze') && (
-        <>
-          <div className="cadPicks" role="group" aria-label={tr('Trading market')}>
-            {(['cad', 'market'] as const).map((v) => (
-              <button key={v} aria-pressed={venue === v} onClick={() => switchVenue(v)}>
-                {tr(v === 'cad' ? 'Canada · CAD' : 'US · USD + FX')}
-              </button>
-            ))}
-          </div>
-          <small>
-            {tr(
-              us
-                ? 'USD prices · CAD settlement · FX on each buy and sale'
-                : 'CAD settlement · No currency conversion',
+      <div className="spread intro">
+        <div className="row">
+          <h1>{tr(page)}</h1>
+          <span className="badge">GoSmart · CAD</span>
+        </div>
+        {markets && <MarketShortcuts total={showTotal} />}
+        <div className="row summary cadStats">
+          <Metric label={tr('Portfolio value')}>{total === null ? '—' : money(total)}</Metric>
+          <Metric label={tr('Total return')}>
+            {total === null ? '—' : <Change cad value={total - cadStart} base={cadStart} />}
+          </Metric>
+          <Metric label={tr('Day change')}>
+            {daily === null || total === null || total <= daily ? (
+              '—'
+            ) : (
+              <Change cad value={daily} base={total - daily} />
             )}
-          </small>
-        </>
-      )}
-      <div className="card cadStats">
-        {[
-          [tr('Portfolio value'), total === null ? '—' : money(total)],
-          [
-            tr('Total return'),
-            total === null ? '—' : money(total - cadStart) + ' (' + percent(total / cadStart - 1) + ')',
-          ],
-          [
-            tr('Day change'),
-            daily === null || total === null
-              ? '—'
-              : money(daily) + (total > daily ? ' (' + percent(daily / (total - daily)) + ')' : ''),
-          ],
-          [tr('Available cash'), money(b.cash)],
-          [tr('Fees paid'), money(b.fees)],
-        ].map(([label, value]) => (
-          <div key={label}>
-            <small>{label}</small>
-            <h2>{value}</h2>
-          </div>
-        ))}
+          </Metric>
+          <Metric label={tr('Buying power')}>{money(b.cash)}</Metric>
+        </div>
+      </div>
+      <div className="cad-context">
+        {(markets || page === 'Analyze') && (
+          <>
+            <div className="cadPicks" role="group" aria-label={tr('Trading market')}>
+              {(['cad', 'market'] as const).map((v) => (
+                <button key={v} aria-pressed={venue === v} onClick={() => switchVenue(v)}>
+                  {tr(v === 'cad' ? 'Canada · CAD' : 'US · USD + FX')}
+                </button>
+              ))}
+            </div>
+            <small>
+              {tr(
+                us
+                  ? 'USD prices · CAD settlement · FX on each buy and sale'
+                  : 'CAD settlement · No currency conversion',
+              )}
+            </small>
+          </>
+        )}
+        <small>
+          {tr('Fees paid')} · {money(b.fees)}
+        </small>
       </div>
       {page === 'Analyze' && (
         <Analyze
@@ -440,16 +455,13 @@ function Desk({ searchSlot, b, owner, auto, toggleAuto, page, go }: Polling & { 
         <>
           {totalChart}
           {holdings}
-          <FxCosts />
           {history}
+          <FxCosts />
         </>
       )}
       {page === 'History' && history}
       {markets && (
         <>
-          <div className="spread">
-            <MarketShortcuts total={showTotal} />
-          </div>
           <div className="layout">
             <List
               owner={owner}

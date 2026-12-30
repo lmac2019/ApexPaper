@@ -120,3 +120,28 @@ export function tradePeriod(time?: number, now = Date.now()): Period {
             ? '5Y'
             : 'All'
 }
+
+// Attribute today's equity change to each symbol, including intraday fills and fees.
+export function positionDays(ledger: Ledger, start: number) {
+  const flows = new Map<string, { shares: number; cash: number; capital: number }>()
+  function flow(symbol: string) {
+    if (!flows.has(symbol)) flows.set(symbol, { shares: 0, cash: 0, capital: 0 })
+    return flows.get(symbol)!
+  }
+  for (const t of ledger.trades) {
+    if (t.created < start) continue
+    const row = flow(t.symbol)
+    row.shares += (t.side === 'Buy' ? 1 : -1) * t.shares
+    row.cash += tradeCash(t)
+    if (t.short ? t.side === 'Sell' : t.side === 'Buy') row.capital += Math.abs(tradeCash(t))
+  }
+  for (const c of ledger.income ?? []) if (c.credited >= start) flow(c.symbol).cash += c.amount
+  return (symbol: string, shares: number, q?: Pick<Quote, 'price' | 'previous' | 'time'>) => {
+    if (!q?.price || q.time < start) return null
+    const row = flow(symbol)
+    const opening = shares - row.shares
+    if (opening && !q.previous) return null
+    const prior = opening ? Math.round(opening * q.previous) : 0
+    return { value: Math.round(q.price * shares) + row.cash - prior, base: Math.abs(prior) + row.capital }
+  }
+}

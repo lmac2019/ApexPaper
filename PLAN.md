@@ -115,3 +115,7 @@ Before deployment, compare the rebuilt app against the deployed version on phone
 ### Paper short selling
 
 Add immediate Short and Cover to USD Market and Practice. Keep GoSmart and Replay long-only. Simulate fully collateralized entry with locked proceeds and matching cash. Honor outstanding buy reservations. Support partial covers, protect against duplicate fills, allow a loss beyond collateral, and reflect signed positions in equity, charts and consented rankings. Keep short-specific checks separate from archived M33 comparisons. See [execution assumptions](README.md#paper-short-selling).
+
+### Portfolio controls and account resets
+
+Use the same page hierarchy, summary, charts, holdings and trading controls for USD and GoSmart, retaining CAD venue selection and fees. Support sorting and per-position daily returns. Review selected long positions before placing full sales through the existing account-specific order paths. Show independent outcomes and prevent duplicate pending sells. Require explicit confirmation to reset only the authenticated user's selected account. Preserve identity, watchlists and other accounts. See [portfolio behavior](README.md#portfolio-and-account-resets).
