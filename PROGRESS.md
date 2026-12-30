@@ -4,6 +4,8 @@
 
 ## Resume here
 
+**2026-12-30 UTC · Standalone switch removed in production.** [Release 13b39cb](https://github.com/lmac2019/ApexPaper/actions/runs/52665238467) passed 42 tests, 142 comparisons and 24 browser tests. Worker published at 100% traffic. Initial CI asset check failed but independent download matched dist byte for byte and /api/me succeeded. Updated the workflow to decode compressed responses and retry both HTML and bundle checks. Check the latest automatic release.
+
 **2026-12-30 UTC · Account navigation.** Removed the standalone Switch account and Open CAD account button in src/main.tsx. Account opening and switching remain under My account. Updated the browser checks and GoSmart guide. Build and both focused CAD browser tests passed locally. Verify the main deployment and live bundle. Previous [automatic release](https://github.com/lmac2019/ApexPaper/actions/runs/52664256177) passed.
 
 **2026-12-30 UTC · Released through GitHub.** [Production release](https://github.com/lmac2019/ApexPaper/actions/runs/52663694477) of 42877e7 passed 42 unit and integration tests, 142 M33 comparisons and 24 browser tests. Verified the live bundle, anonymous session, closed NVDA chart, 100% traffic and no pending migrations. Moved the credential check into the deploy job and enabled automatic releases on successful main pushes unless explicitly paused. Check the latest main workflow for the current Worker version. Monitor scheduled orders and ETF credits in the next eligible session.
@@ -52,7 +54,7 @@
 
 | Item | Observed on 2026-12-30 UTC |
 | --- | --- |
-| Cloudflare | Worker `apexpaper`, version `a94e995b-a7ba-4822-93eb-83d118ba922e`, 100% of traffic |
+| Cloudflare | Worker `apexpaper`, version `77938341-885b-41d1-9c6a-94c6186f9dfa`, 100% of traffic |
 | D1 | Existing `DB` binding for `apexpaper`. Migrations 0001 through [0012_short_sales.sql](migrations/0012_short_sales.sql) applied |
 | Accounts | Better Auth email and password. No email verification or recovery. GitHub OAuth is optional and inactive. Monitoring requires an explicit grant. |
 | Scheduler | Cloudflare confirmed registration of `* 13-20 * * MON-FRI` in UTC. The Worker checks New York trading hours and provider session times. |

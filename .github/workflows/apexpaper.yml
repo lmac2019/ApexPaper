@@ -95,11 +95,11 @@ jobs:
         run: |
           set -euo pipefail
           origin=https://apexpaper.tradepractice.workers.dev
-          curl -fsS --max-time 15 --retry 3 "$origin/api/me" | jq -e '.user == null and .defaultFeed == "market"' >/dev/null
+          curl -fsS --compressed --max-time 15 --retry 3 "$origin/api/me" | jq -e '.user == null and .defaultFeed == "market"' >/dev/null
           asset=$(grep -oE '/assets/index-[a-zA-Z0-9_-]+[.]js' dist/index.html)
           for attempt in 1 2 3 4 5; do
-            if curl -fsS --max-time 15 "$origin/?release=$GITHUB_SHA" | grep -Fq "$asset"; then
-              curl -fsS --max-time 15 "$origin$asset" | cmp - "dist$asset"
+            if curl -fsS --compressed --max-time 15 "$origin/?release=$GITHUB_SHA" | grep -Fq "$asset" &&
+               curl -fsS --compressed --max-time 15 "$origin$asset" | cmp - "dist$asset"; then
               exit 0
             fi
             sleep 5
