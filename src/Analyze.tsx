@@ -283,6 +283,7 @@ export function Analyze(props: Props) {
     group.push(order)
     pending.set(order.symbol, group)
   }
+  const canBuy = buyingPower(portfolio) > 0
   const owned = new Map(portfolio.positions.map((p) => [p.symbol, p.shares]))
   const personal = [...new Set([...owned.keys(), ...pending.keys()])]
   const cancelling = pending.get(cancelSymbol) ?? []
@@ -297,7 +298,7 @@ export function Analyze(props: Props) {
     const orders = pending.get(id)
     return (
       <div className="listing-actions" onClick={(e) => e.stopPropagation()}>
-        {(!orders || !!owned.get(id)) && (
+        {(!orders || canBuy || label !== 'Buy') && (
           <button
             className={side === 'Buy' ? 'browse-buy' : 'browse-buy browse-sell'}
             aria-label={tr(label) + ' ' + id}

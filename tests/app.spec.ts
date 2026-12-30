@@ -1065,9 +1065,7 @@ test('short and cover persist in Practice without spending sale proceeds', async
   expect((await (await page.request.get('/api/portfolio?feed=market')).json()).trades).toEqual([])
 })
 
-test('Analyze lines up Sell and Cancel and previews only pending orders for that symbol', async ({
-  page,
-}) => {
+test('Analyze keeps Buy beside Cancel until buying power runs out and preserves Sell', async ({ page }) => {
   const time = Date.now()
   const stocks = ['NVDA', 'AAPL', 'MSFT'].map((symbol) => ({
     symbol,
@@ -1075,6 +1073,7 @@ test('Analyze lines up Sell and Cancel and previews only pending orders for that
     type: 'Stock',
     time,
     price: 11000,
+    points: [{ time, price: 11000 }],
     previous: 10000,
     volume: 500,
   }))
@@ -1100,10 +1099,17 @@ test('Analyze lines up Sell and Cancel and previews only pending orders for that
   await page.route('**/api/discover?*', (r) =>
     r.fulfill({ json: { stocks: [], more: false, moreStocks: false } }),
   )
+  // $420 reserved across two symbols leaves exactly one $110 share.
+  let cash = 53000
+  await page.route('**/api/quote?feed=market*', (r) => {
+    const symbol = new URL(r.request().url()).searchParams.get('symbol')
+    const stock = stocks.find((s) => s.symbol === symbol)
+    return r.fulfill({ json: { ...stock, marketState: 'closed', reason: 'Market closed.', eligible: false } })
+  })
   await page.route('**/api/portfolio?*', (r) =>
     r.fulfill({
       json: {
-        cash: 10000000,
+        cash,
         orders,
         positions: [{ symbol: 'NVDA', shares: 5, basis: 50000 }],
         favorites: [],
@@ -1122,7 +1128,14 @@ test('Analyze lines up Sell and Cancel and previews only pending orders for that
     cancel = button('Cancel orders for NVDA'),
     buyPending = button('Cancel orders for AAPL')
   await expect(buyPending).toBeVisible()
-  await expect(button('Buy AAPL')).toHaveCount(0)
+  const buy = button('Buy AAPL')
+  await buy.click()
+  const ticket = page.getByRole('dialog')
+  await expect(ticket).toContainText('$110.00')
+  await expect(ticket.getByText('Review order')).toBeEnabled()
+  await ticket.locator('#qty').fill('2')
+  await expect(ticket.getByText('Review order')).toBeDisabled()
+  await page.keyboard.press('Escape')
   await expect(button('Buy MSFT')).toBeVisible()
   await cancel.hover()
   const tip = cancel.getByRole('tooltip')
@@ -1142,6 +1155,17 @@ test('Analyze lines up Sell and Cancel and previews only pending orders for that
     expect(right!.x + right!.width).toBeLessThanOrEqual(width)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   }
+  // Lower target prices remain possible even below the current quote.
+  cash = 42001
+  await page.reload()
+  await expect(buyPending).toBeVisible()
+  await expect(buy).toBeVisible()
+  cash = 42000
+  await page.reload()
+  await expect(buyPending).toBeVisible()
+  await expect(buy).toHaveCount(0)
+  await expect(sell).toBeVisible()
+  await expect(cancel).toBeVisible()
   await buyPending.click()
   await expect(page.locator('dialog .pending-choice')).toHaveCount(1)
   await expect(page.locator('dialog')).toContainText('Reserved cash $330.00')
