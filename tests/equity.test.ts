@@ -157,3 +157,21 @@ test('day gain uses opening shares, intraday settlement, shorts and missing quot
   assert.equal(daily('TSLA', -3, { ...quote, time: 1 }), null)
   assert.equal(daily('TSLA', 1), null)
 })
+
+test('daily returns split long and short fills and sum both opening exposures', () => {
+  const trades: Fill[] = [buy, { ...sale, short: true, price: 10500 }]
+  const prices = { price: 11000, previous: 10000, time: 5 }
+  const day = positionDays({ trades }, 1)
+  assert.deepEqual(day('AAPL', 2, prices), { value: 2000, base: 20000 })
+  assert.deepEqual(day('AAPL', -1, prices), { value: -500, base: 10500 })
+  const portfolio = {
+    cash: 9990500,
+    trades: [],
+    favorites: [],
+    positions: [
+      { symbol: 'AAPL', shares: 2, basis: 20000 },
+      { symbol: 'AAPL', shares: -1, basis: 10500 },
+    ],
+  }
+  assert.equal(usdDayChange(portfolio, new Map([['AAPL', prices as Quote]]), 10001500, false), 1000)
+})

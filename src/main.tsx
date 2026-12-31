@@ -40,7 +40,7 @@ import './profiles.css'
 import { Replay } from './Replay'
 import { Records, type Page } from './Records'
 import { Orders } from './Orders'
-import { Trade } from './Trade'
+import { Trade, ticketPositions } from './Trade'
 import { Change, Metric, Modal, Search, MarketShortcuts, useChartNavigation } from './ui'
 
 const empty: Portfolio = { cash: initialCash, positions: [], favorites: [], trades: [] }
@@ -196,7 +196,6 @@ function Dashboard({ profile }: { profile: Profile }) {
   for (const price of prices) if (price.data && !price.isError) add(price.data)
   if (stock.data && !stock.isError && active && period === '1D') add(stock.data)
   const complete = data.positions.every((p) => marks.has(p.symbol)) && (!user || !!portfolio.data)
-  const holding = data.positions.find((p) => p.symbol === symbol)
   const value =
     data.cash + data.positions.reduce((sum, p) => sum + p.shares * (marks.get(p.symbol)?.price ?? 0), 0)
 
@@ -514,9 +513,7 @@ function Dashboard({ profile }: { profile: Profile }) {
                     quote={stock.data}
                     stale={stock.isError || portfolio.isError || (!!user && !portfolio.data)}
                     cash={buyingPower(data)}
-                    owned={holding?.shares ?? 0}
-                    basis={holding?.basis}
-                    averageCost={holding?.shares ? Math.round(holding.basis / Math.abs(holding.shares)) : 0}
+                    {...ticketPositions(data.positions, symbol)}
                     authenticated={!!user}
                     login={() => open(true)}
                     notify={notify}

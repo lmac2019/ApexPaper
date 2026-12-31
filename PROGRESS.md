@@ -4,6 +4,8 @@
 
 ## Resume here
 
+**2026-12-31 UTC · US hedging.** Migration 0013 allows US Market longs and shorts together. Updated tickets, holdings, charts, daily results and ranking history. Practice and CAD restrictions remain. Local build, 45 unit tests, 3 targeted browser flows and 142 M33 comparisons passed, including additional same-symbol order checks with disposable accounts. Next check main CI, migration and live release. [Previous portfolio release](https://github.com/lmac2019/ApexPaper/actions/runs/52860221342) passed including live bundle and API verification.
+
 **2026-12-30 UTC · Portfolio and reset.** Added authenticated account resets in worker/reset.ts and My account, holdings sorting, day returns and selected sales in Records and BatchSell. GoSmart now follows the US page structure. Local build, 43 unit tests, CAD reset checks and targeted mobile, account, queue and mixed FX browser flows passed with disposable accounts or simulated quotes. Check the main workflow for the full comparison, browser suite and live asset verification. No production trading data used in tests. [Previous release 306e9a6](https://github.com/lmac2019/ApexPaper/actions/runs/52705045630) passed.
 
 **2026-12-30 UTC · Analyze buying power.** In src/Analyze.tsx, pending orders on unowned symbols keep Buy beside Cancel while buying power is positive. Holdings keep Sell beside Cancel. Local build and tests/app.spec.ts coverage passed for one affordable share, one cent left, full reservation and cancellation. Check main CI and the live bundle for this change. The [previous deployment](https://github.com/lmac2019/ApexPaper/actions/runs/52703700105) passed.

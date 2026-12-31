@@ -143,6 +143,7 @@ export type Ranking = {
   name: string
   symbols: string[]
   shorts?: string[]
+  hedged?: string[]
   rules: PublicRule[]
 }
 export type OrderCondition =

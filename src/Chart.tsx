@@ -172,8 +172,13 @@ export function Plot({
     const t = group[0],
       buy = t.side === 'Buy',
       actual = x(t.quoteTime)
-    const paired = sorted.some((g) => g[0].side !== t.side && Math.abs(x(g[0].quoteTime) - actual) < 4)
-    const px = paired ? Math.max(0, Math.min(right - 12, actual - 6)) + (buy ? 0 : 12) : actual
+    // Separate all four actions at a shared quote, even Buy/Cover and Sell/Short.
+    const nearby = new Set(
+      sorted.filter((g) => Math.abs(x(g[0].quoteTime) - actual) < 4).map((g) => fillAction(g[0])),
+    )
+    const lanes = (['Buy', 'Cover', 'Sell', 'Short'] as const).filter((action) => nearby.has(action))
+    const span = (lanes.length - 1) * 12
+    const px = Math.max(0, Math.min(right - span, actual - span / 2)) + lanes.indexOf(fillAction(t)) * 12
     const shares = group.reduce((sum, f) => sum + f.shares, 0)
     const price = group.reduce((sum, f) => sum + f.shares * f.price, 0) / shares
     const date = historical ? replayDate(t.quoteTime) : new Date(t.quoteTime).toLocaleString()
@@ -184,6 +189,7 @@ export function Plot({
     const detail = shares + ' × ' + usd(price) + (group.length > 1 ? ' ' + tr('avg.') : '')
     return {
       id: t.requestId,
+      short: t.short,
       px,
       buy,
       label,
@@ -404,8 +410,9 @@ export function Plot({
               cx={f.px}
               cy={f.priceY}
               r={active === f ? 5 : 4}
-              stroke="var(--entry-bg)"
-              fill="var(--entry)"
+              stroke={f.short ? 'var(--entry)' : 'var(--entry-bg)'}
+              strokeWidth={f.short ? 2 : 1}
+              fill={f.short ? 'var(--entry-bg)' : 'var(--entry)'}
             />
           </g>
         ))}

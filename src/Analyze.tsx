@@ -20,7 +20,7 @@ import { api, quoteOptions } from './api'
 import { type Paging, indexNames, MoreRows, Spark, volume, withIndexFundsFirst } from './discovery'
 import { NextOpen, description, useCancelOrder } from './Orders'
 import { canadianBonds } from '../cad'
-import { Trade } from './Trade'
+import { Trade, ticketPositions } from './Trade'
 import { Mark, Modal, Save } from './ui'
 import './analyze.css'
 
@@ -126,14 +126,13 @@ export function QuickTicket({
   login,
   notify,
 }: Pick<Props, 'feed' | 'portfolio' | 'accountStale' | 'authenticated' | 'login' | 'notify'> & {
-  side: Side
+  side: Side | 'Short' | 'Cover'
   symbol: string
   close: () => void
 }) {
   const tr = useText()
 
   const quote = useQuery({ ...quoteOptions(feed, symbol), refetchOnMount: 'always' })
-  const holding = portfolio.positions.find((p) => p.symbol === symbol)
   return (
     <Modal title={tr('Trade ') + symbol} close={close}>
       {quote.isError ? (
@@ -158,9 +157,7 @@ export function QuickTicket({
             quote={quote.data}
             stale={quote.isFetching || accountStale}
             cash={buyingPower(portfolio)}
-            owned={holding?.shares ?? 0}
-            basis={holding?.basis}
-            averageCost={holding?.shares ? Math.round(holding.basis / Math.abs(holding.shares)) : 0}
+            {...ticketPositions(portfolio.positions, symbol)}
             authenticated={authenticated}
             login={login}
             notify={(message) => {
@@ -274,7 +271,7 @@ export function Analyze(props: Props) {
   const [sort, setSort] = useState<Sort | null>(resume?.sort ?? null)
   const [limit, setLimit] = useState(resume?.limit ?? batchSize)
   const more = useCallback(() => setLimit((n) => n + batchSize), [])
-  const [ticket, setTicket] = useState<{ symbol: string; side: Side }>()
+  const [ticket, setTicket] = useState<{ symbol: string; side: Side | 'Cover' }>()
   const [cancelSymbol, setCancelSymbol] = useState('')
   const pending = new Map<string, MarketOrder[]>()
   for (const order of portfolio.orders ?? []) {
@@ -284,8 +281,9 @@ export function Analyze(props: Props) {
     pending.set(order.symbol, group)
   }
   const canBuy = buyingPower(portfolio) > 0
-  const owned = new Map(portfolio.positions.map((p) => [p.symbol, p.shares]))
-  const personal = [...new Set([...owned.keys(), ...pending.keys()])]
+  const owned = new Map(portfolio.positions.filter((p) => p.shares > 0).map((p) => [p.symbol, p.shares]))
+  const borrowed = new Map(portfolio.positions.filter((p) => p.shares < 0).map((p) => [p.symbol, -p.shares]))
+  const personal = [...new Set([...owned.keys(), ...borrowed.keys(), ...pending.keys()])]
   const cancelling = pending.get(cancelSymbol) ?? []
   const priceOf = (id: string) => stocks.find((stock) => stock.symbol === id)?.price
   const cancel = useCancelOrder((message) => {
@@ -294,7 +292,7 @@ export function Analyze(props: Props) {
   })
   function actions(id: string) {
     const side = (owned.get(id) ?? 0) > 0 ? 'Sell' : 'Buy'
-    const label = (owned.get(id) ?? 0) < 0 ? 'Cover' : side
+    const label = !owned.has(id) && borrowed.has(id) ? 'Cover' : side
     const orders = pending.get(id)
     return (
       <div className="listing-actions" onClick={(e) => e.stopPropagation()}>
@@ -302,7 +300,9 @@ export function Analyze(props: Props) {
           <button
             className={side === 'Buy' ? 'browse-buy' : 'browse-buy browse-sell'}
             aria-label={tr(label) + ' ' + id}
-            onClick={() => (props.cadTrade ? props.cadTrade(id, side) : setTicket({ symbol: id, side }))}
+            onClick={() =>
+              props.cadTrade ? props.cadTrade(id, side) : setTicket({ symbol: id, side: label })
+            }
           >
             {tr(label)}
           </button>
@@ -454,6 +454,7 @@ export function Analyze(props: Props) {
               <small>
                 {owned.get(id) ?? 0}
                 {tr(' owned')}
+                {borrowed.has(id) && ' · ' + tr('Short') + ' ' + borrowed.get(id)}
               </small>
               {actions(id)}
             </div>

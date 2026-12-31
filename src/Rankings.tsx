@@ -171,7 +171,9 @@ export function Rankings({ settings, published }: { settings: () => void; publis
                         row.symbols.map((id) => (
                           <span className="row" key={id}>
                             <Mark symbol={id} />
-                            {row.shorts?.includes(id) && tr('Short') + ' '}
+                            {row.hedged?.includes(id)
+                              ? tr('Long + Short') + ' '
+                              : row.shorts?.includes(id) && tr('Short') + ' '}
                             {id}
                           </span>
                         ))

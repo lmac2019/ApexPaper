@@ -85,7 +85,8 @@ export function usdDayChange(
   const latest = Math.max(0, ...[...marks.values()].map((q) => q.time))
   if (!practice && !latest && portfolio.trades.length) return null
   const start = practice ? now - day : Math.floor((latest || now) / day) * day
-  const shares = new Map(portfolio.positions.map((p) => [p.symbol, p.shares]))
+  const shares = new Map<string, number>()
+  for (const p of portfolio.positions) shares.set(p.symbol, (shares.get(p.symbol) ?? 0) + p.shares)
   let cash = portfolio.cash
   for (const trade of portfolio.trades) {
     if (trade.created < start) continue
@@ -124,13 +125,14 @@ export function tradePeriod(time?: number, now = Date.now()): Period {
 // Attribute today's equity change to each symbol, including intraday fills and fees.
 export function positionDays(ledger: Ledger, start: number) {
   const flows = new Map<string, { shares: number; cash: number; capital: number }>()
-  function flow(symbol: string) {
+  function flow(id: string, short = false) {
+    const symbol = short ? 'short:' + id : id
     if (!flows.has(symbol)) flows.set(symbol, { shares: 0, cash: 0, capital: 0 })
     return flows.get(symbol)!
   }
   for (const t of ledger.trades) {
     if (t.created < start) continue
-    const row = flow(t.symbol)
+    const row = flow(t.symbol, t.short)
     row.shares += (t.side === 'Buy' ? 1 : -1) * t.shares
     row.cash += tradeCash(t)
     if (t.short ? t.side === 'Sell' : t.side === 'Buy') row.capital += Math.abs(tradeCash(t))
@@ -138,7 +140,7 @@ export function positionDays(ledger: Ledger, start: number) {
   for (const c of ledger.income ?? []) if (c.credited >= start) flow(c.symbol).cash += c.amount
   return (symbol: string, shares: number, q?: Pick<Quote, 'price' | 'previous' | 'time'>) => {
     if (!q?.price || q.time < start) return null
-    const row = flow(symbol)
+    const row = flow(symbol, shares < 0)
     const opening = shares - row.shares
     if (opening && !q.previous) return null
     const prior = opening ? Math.round(opening * q.previous) : 0

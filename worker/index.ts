@@ -321,10 +321,7 @@ app.post('/order', async (c) => {
     const stored = await lookup()
     if (stored) return replay(stored)
     if (/Conflicting position/.test(String(err)))
-      return c.json(
-        { error: 'Close the opposite position and cancel pending orders for this symbol first.' },
-        409,
-      )
+      return c.json({ error: 'Close the opposite Practice position first.' }, 409)
     if (/Insufficient (cash|shares)/i.test(String(err)))
       return c.json({ error: 'Insufficient cash or shares. Review your position.' }, 409)
     throw err

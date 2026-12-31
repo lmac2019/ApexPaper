@@ -96,7 +96,7 @@ export async function rankings(db: D1Database, fetchBatch = marketBatch): Promis
     db.prepare(`SELECT s.owner,s.publicName,s.historyKey, w.cash FROM profile_settings s
       LEFT JOIN balances w ON w.owner=s.owner AND w.feed='market' WHERE s.shareValue=1 AND s.publicName IS NOT NULL`),
     db.prepare(`SELECT p.owner,p.symbol,p.shares FROM holdings p JOIN profile_settings s ON p.owner=s.owner
-      WHERE s.shareValue=1 AND s.publicName IS NOT NULL AND p.feed='market' ORDER BY p.symbol`),
+      WHERE s.shareValue=1 AND s.publicName IS NOT NULL AND p.feed='market' ORDER BY p.symbol,p.shares DESC`),
     db.prepare(`SELECT o.owner,o.symbol,o.side,o.kind,o.direction,o.target,o.bps,o.reference
       FROM market_orders o JOIN profile_settings s ON o.owner=s.owner
       WHERE s.shareValue=1 AND s.publicName IS NOT NULL AND o.status='pending' ORDER BY o.symbol,o.side`),
@@ -119,7 +119,8 @@ export async function rankings(db: D1Database, fetchBatch = marketBatch): Promis
     const entry = entries.get(String(p.owner))!
     const symbol = String(p.symbol),
       price = prices.get(symbol)
-    entry.profile.symbols.push(symbol)
+    if (entry.profile.symbols.at(-1) === symbol) (entry.profile.hedged ??= []).push(symbol)
+    else entry.profile.symbols.push(symbol)
     if (Number(p.shares) < 0) (entry.profile.shorts ??= []).push(symbol)
     entry.value = entry.value === null || !price ? null : entry.value + Number(p.shares) * price
   }
@@ -171,11 +172,12 @@ export async function publicHistory(db: D1Database, key: string, page: number) {
   // Mirror the settle trigger's average-cost allocation, including its per-sale cent rounding.
   const positions = new Map<string, { shares: number; basis: number }>()
   for (const f of ledger.results) {
-    const pos = positions.get(f.symbol) ?? { shares: 0, basis: 0 }
+    const key = (f.short ? 'short:' : 'long:') + f.symbol
+    const pos = positions.get(key) ?? { shares: 0, basis: 0 }
     if (f.short ? f.side === 'Sell' : f.side === 'Buy') {
       pos.shares += f.shares
       pos.basis += f.shares * f.price
-      positions.set(f.symbol, pos)
+      positions.set(key, pos)
     } else {
       const cost = Math.round((pos.basis * f.shares) / pos.shares)
       const row = trades.get(f.id)
@@ -185,7 +187,7 @@ export async function publicHistory(db: D1Database, key: string, page: number) {
       }
       pos.shares -= f.shares
       pos.basis -= cost
-      if (!pos.shares) positions.delete(f.symbol)
+      if (!pos.shares) positions.delete(key)
     }
   }
   return { trades: [...trades.values()], more: visible.results.length > size }

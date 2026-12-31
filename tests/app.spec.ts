@@ -1381,3 +1381,55 @@ test('GoSmart batch sells in sequence using the latest version and CAD proceeds'
     expect.objectContaining({ symbol: 'RY.TO', quantity: -1, version: 6 }),
   ])
 })
+
+test('US Market supports both sides of one stock on mobile and keeps Sell and Cover separate', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 })
+  const base = await (await page.request.get('/api/quote?feed=practice&symbol=NVDA')).json()
+  const positions = [{ symbol: 'NVDA', shares: 10, basis: 100000 }]
+  await page.route('**/api/me', (r) =>
+    r.fulfill({ json: { user: { id: 'user', name: 'Test' }, defaultFeed: 'market' } }),
+  )
+  await page.route('**/api/active?feed=market', (r) => r.fulfill({ json: [] }))
+  await page.route('**/api/portfolio?feed=market', (r) =>
+    r.fulfill({ json: { cash: 10000000, positions, trades: [], favorites: [], orders: [] } }),
+  )
+  await page.route('**/api/quote?feed=market*', (r) =>
+    r.fulfill({ json: { ...base, marketState: 'open', price: 10000, reason: '', eligible: true } }),
+  )
+  const sent: unknown[] = []
+  await page.route('**/api/order?feed=market', (r) => {
+    const order = r.request().postDataJSON()
+    sent.push(order)
+    positions.unshift({ symbol: 'NVDA', shares: -4, basis: 40000 })
+    return r.fulfill({ json: { ...order, price: 10000 } })
+  })
+  await page.goto('/')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('Short').click()
+  await page.locator('#qty').fill('4')
+  await button('Review order').click()
+  await button('Confirm paper short').click()
+  await expect(page.locator('.position-split')).toContainText('Long 10 · Short 4 · Net shares 6')
+  expect(sent).toEqual([expect.objectContaining({ side: 'Sell', short: true, shares: 4 })])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360)
+  await button('Portfolio').click()
+  await expect(page.locator('.holdings tbody tr')).toHaveCount(2)
+  await page.getByLabel('Select all holdings').check()
+  await expect(button('Sell selected (1)')).toBeEnabled()
+  for (const [action, count] of [
+    ['Sell', '10'],
+    ['Cover', '4'],
+  ] as const) {
+    await button(action + ' NVDA').click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('button', { name: action, exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await dialog.getByText('Max', { exact: true }).click()
+    await expect(dialog.locator('#qty')).toHaveValue(count)
+    await page.keyboard.press('Escape')
+  }
+})

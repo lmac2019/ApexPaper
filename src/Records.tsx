@@ -36,7 +36,7 @@ export function Records({
   prices: Map<string, Quote>
   version?: number
 }) {
-  const [ticket, setTicket] = useState<{ side: Side; symbol: string }>()
+  const [ticket, setTicket] = useState<{ side: Side | 'Short' | 'Cover'; symbol: string }>()
   const tr = useText()
 
   const holdings = page === 'Portfolio',
@@ -51,6 +51,8 @@ export function Records({
     portfolio.orders?.filter((o) => o.status === 'pending' && o.side === 'Sell').map((o) => o.symbol),
   )
   const eligible = positions.filter((p) => p.shares > 0 && !pending.has(p.symbol) && p.shares <= 1000000)
+  const longs = new Set(positions.filter((p) => p.shares > 0).map((p) => p.symbol))
+  const hedges = new Map(positions.filter((p) => p.shares < 0).map((p) => [p.symbol, p.shares]))
   const selected = eligible.filter((p) => checked.includes(p.symbol))
   const all = eligible.length > 0 && selected.length === eligible.length
   const heads = holdings
@@ -93,7 +95,9 @@ export function Records({
 
             className={side === 'Buy' ? 'gain' : 'loss'}
             aria-label={tr(fillAction({ side, short })) + ' ' + symbol}
-            onClick={() => (cadTrade ? cadTrade(symbol, side) : setTicket({ side, symbol }))}
+            onClick={() =>
+              cadTrade ? cadTrade(symbol, side) : setTicket({ side: fillAction({ side, short }), symbol })
+            }
           >
             {tr(fillAction({ side, short }))}
           </button>
@@ -204,12 +208,17 @@ export function Records({
                 ? rows.map(({ p, price, value, change, pnl }) => {
                     const selectable = eligible.includes(p)
                     return (
-                      <tr key={p.symbol}>
+                      <tr key={p.symbol + ':' + Math.sign(p.shares)}>
                         <td>
                           {batch && (
                             <input
                               type="checkbox"
-                              aria-label={tr('Select') + ' ' + p.symbol}
+                              aria-label={
+                                tr('Select') +
+                                ' ' +
+                                (p.shares < 0 && longs.has(p.symbol) ? tr('Short') + ' ' : '') +
+                                p.symbol
+                              }
                               title={
                                 selectable
                                   ? undefined
@@ -229,8 +238,13 @@ export function Records({
                           {label(p.symbol)}
                         </td>
                         <td>
-                          {p.shares < 0 && tr('Short') + ' '}
+                          {p.shares < 0 ? tr('Short') + ' ' : hedges.has(p.symbol) && tr('Long') + ' '}
                           {Math.abs(p.shares)}
+                          {p.shares > 0 && hedges.has(p.symbol) && (
+                            <small className="since-fill">
+                              {tr('Net shares')} {p.shares + hedges.get(p.symbol)!}
+                            </small>
+                          )}
                         </td>
                         <td>{money(p.basis / Math.abs(p.shares))}</td>
                         <td>{price ? money(price) : '—'}</td>

@@ -109,8 +109,7 @@ orders.post('/', async (c) => {
       `
     INSERT INTO market_orders(owner,id,symbol,side,shares,kind,direction,target,reference,base,bps,created,reservedCash)
     SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13
-    WHERE NOT EXISTS(SELECT 1 FROM shorts WHERE owner=?1 AND feed='market' AND symbol=?3)
-    AND (?4='Sell' OR ?13 + (
+    WHERE (?4='Sell' OR ?13 + (
       SELECT coalesce(sum(reservedCash),0) FROM market_orders
       WHERE owner=?1 AND status='pending' AND side='Buy'
     ) <= coalesce((SELECT available FROM balances WHERE owner=?1 AND feed='market'),?14))

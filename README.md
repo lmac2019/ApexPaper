@@ -74,13 +74,15 @@ Charts use solid vertical lines for completed trades and dotted green buy or red
 
 ## Paper short selling
 
-In **Practice** or **US Market**, choose a stock or ETF with no long position or pending orders. Choose **Short**, enter whole shares, review, and confirm. Choose **Cover** from the chart or the holding to buy back some or all shares. Market shorts require a fresh regular-session quote. Practice is available anytime. Short and cover orders execute immediately without queuing or automatic rules. GoSmart and Replay remain long-only.
+In **US Market**, you can hold long and short positions in the same symbol at the same time. Buy and Sell manage the long shares. Short opens or increases the short position. Cover buys back borrowed shares. For example, 10 long and 4 short give you 6 net shares. Portfolio reports average cost and profit separately for each side. Batch selling only closes longs. Charts use hollow markers for Short and Cover. Rankings label both sides without exposing quantities. ETF distributions use positive net shares at the ex-date.
+
+In **Practice**, close the opposite position first. Choose **Short**, enter whole shares, review, and confirm. Choose **Cover** from the chart or the holding to buy back some or all shares. Market shorts require a fresh regular-session quote. Practice is available anytime. Short and cover orders execute immediately without queuing or automatic rules. GoSmart and Replay remain long-only.
 
 Shorting 100 shares at $50 locks the $5,000 proceeds and $5,000 of your own cash. With a starting balance of $100,000, buying power becomes $95,000 and net worth remains $100,000 at that price. Covering at $40 earns $1,000. Covering at $60 loses $1,000. Partial covers release a proportional share of the locked amount based on average entry price. Pending buys also reduce buying power.
 
 This simulation assumes shares are available and omits borrow fees, dividend obligations, margin calls and forced liquidation. Rising prices can cause losses larger than the collateral. You can always close an eligible position even if that creates a deficit. Buying power then stays at zero until sufficient cash is available. A loss can cause pending buys to fail at execution.
 
-Apply migration 0012 before enabling these routes. A short uses the existing Sell direction with a short flag. A cover uses Buy with the same flag. Portfolio shares are negative for short positions. Older clients and Workers cannot safely value accounts with these fills.
+Apply migrations through 0013 before enabling these routes. A short uses the existing Sell direction with a short flag. A cover uses Buy with the same flag. Portfolio shares are negative for short positions. Older clients and Workers cannot safely value accounts with these fills.
 
 ## Interest rates
 

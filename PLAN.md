@@ -119,3 +119,7 @@ Add immediate Short and Cover to USD Market and Practice. Keep GoSmart and Repla
 ### Portfolio controls and account resets
 
 Use the same page hierarchy, summary, charts, holdings and trading controls for USD and GoSmart, retaining CAD venue selection and fees. Support sorting and per-position daily returns. Review selected long positions before placing full sales through the existing account-specific order paths. Show independent outcomes and prevent duplicate pending sells. Require explicit confirmation to reset only the authenticated user's selected account. Preserve identity, watchlists and other accounts. See [portfolio behavior](README.md#portfolio-and-account-resets).
+
+### US Market hedging
+
+Allow concurrent long and short positions for a symbol in US Market by default. Keep Practice one direction per symbol and GoSmart and Replay long-only. Separate trade controls, daily changes, average costs and public realized results by direction. Sum signed exposure for net worth and total returns. Queued and conditional orders and batch sales manage longs only. Preserve collateral and outstanding reservations. Verify migration 0013 using disposable accounts.

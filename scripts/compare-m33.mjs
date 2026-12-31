@@ -524,7 +524,7 @@ async function run(script, archived = false) {
       assert.deepEqual(portfolio.positions, [{ symbol: 'AAPL', shares: -500, basis: 5000000 }])
       closed = true
       const queue = {
-        symbol: 'MSFT',
+        symbol: 'AAPL',
         side: 'Buy',
         id: randomUUID(),
         condition: { kind: 'open' },

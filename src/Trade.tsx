@@ -4,18 +4,30 @@ import { ArrowRight, Minus, Plus } from 'lucide-react'
 import { api, client } from './api'
 import { usd, replayDate, type Quote, type Fill, type Side, type Feed, type ReplayOrder } from '../shared'
 import { useRule, RuleReview } from './Orders'
-import type { OrderCondition, MarketOrder } from '../shared'
+import type { Position, OrderCondition, MarketOrder } from '../shared'
 import { Modal, Pair } from './ui'
 
+type Action = Side | 'Short' | 'Cover'
+export function ticketPositions(positions: Position[], symbol: string) {
+  const long = positions.find((p) => p.symbol === symbol && p.shares > 0)
+  const borrowed = positions.find((p) => p.symbol === symbol && p.shares < 0)
+  return {
+    owned: long?.shares ?? 0,
+    borrowed: Math.abs(borrowed?.shares ?? 0),
+    basis: borrowed?.basis ?? 0,
+    averageCost: long ? Math.round(long.basis / long.shares) : 0,
+  }
+}
 type TicketProps = {
   feed: Feed | 'replay'
   embedded?: boolean
-  initialSide?: Side
+  initialSide?: Action
   replay?: { pause: () => void; submit: (order: ReplayOrder) => Promise<Fill> }
   quote?: Pick<Quote, 'price' | 'symbol' | 'reason' | 'time' | 'marketState'>
   stale: boolean
   cash: number
   owned: number
+  borrowed?: number
   basis?: number
   averageCost?: number
   login: () => void
@@ -31,6 +43,7 @@ export function Trade({
   stale,
   cash,
   owned,
+  borrowed = 0,
   basis = 0,
   averageCost = 0,
   login,
@@ -39,22 +52,19 @@ export function Trade({
 }: TicketProps) {
   const tr = useText()
 
-  const [choice, choose] = useState<Side | 'Short' | 'Cover'>(initialSide),
+  const [choice, choose] = useState<Action>(initialSide),
     [input, set] = useState('1')
-  const actions =
-    replay || owned > 0
-      ? (['Buy', 'Sell'] as const)
-      : owned < 0
-        ? (['Cover', 'Short'] as const)
-        : (['Buy', 'Sell', 'Short'] as const)
-  const action =
-    owned < 0
-      ? choice === 'Sell' || choice === 'Short'
-        ? 'Short'
-        : 'Cover'
-      : choice === 'Cover' || (choice === 'Short' && owned > 0)
-        ? 'Buy'
-        : choice
+  const actions: Action[] =
+    feed === 'market'
+      ? borrowed
+        ? ['Buy', 'Sell', 'Short', 'Cover']
+        : ['Buy', 'Sell', 'Short']
+      : replay || owned
+        ? ['Buy', 'Sell']
+        : borrowed
+          ? ['Cover', 'Short']
+          : ['Buy', 'Sell', 'Short']
+  const action = actions.includes(choice) ? choice : actions[0]
   const short = action === 'Short' || action === 'Cover'
   const side: Side = action === 'Short' ? 'Sell' : action === 'Cover' ? 'Buy' : action
   const [review, show] = useState<{
@@ -77,7 +87,7 @@ export function Trade({
       ? estimate > 0
         ? Math.min(1000000, Math.floor(cash / estimate))
         : 0
-      : Math.min(1000000, Math.abs(owned))
+      : Math.min(1000000, short ? borrowed : owned)
   const shares = Number(input)
   const warning = !quote
     ? tr('Waiting for quote')
@@ -174,9 +184,10 @@ export function Trade({
         {actions.map((s) => (
           <button
             key={s}
+            aria-pressed={s === action}
             className={s === action ? 'active ' + side.toLowerCase() : ''}
             onClick={() => {
-              if (s !== side && (s === 'Buy' || s === 'Sell')) rule.changeSide(s)
+              if (s !== action && (s === 'Buy' || s === 'Sell')) rule.changeSide(s)
               choose(s)
               set('1')
             }}
@@ -185,6 +196,11 @@ export function Trade({
           </button>
         ))}
       </div>
+      {market && borrowed > 0 && (
+        <small className="position-split">
+          {tr('Long')} {owned} · {tr('Short')} {borrowed} · {tr('Net shares')} {owned - borrowed}
+        </small>
+      )}
       {market && !short && rule.fields}
       {short && (
         <small>
@@ -193,7 +209,7 @@ export function Trade({
           )}
         </small>
       )}
-      <ShareInput input={input} set={set} owned={Math.abs(owned)} short={owned < 0} max={max} />
+      <ShareInput input={input} set={set} owned={short ? borrowed : owned} short={short} max={max} />
       <div className="details">
         <Pair label={replay ? tr('Day close') : tr('Last price')}>{price ? usd(price) : '—'}</Pair>
         <Pair label={tr('Buying power')}>{usd(cash)}</Pair>
@@ -282,7 +298,7 @@ export function Trade({
                     0,
                     cash +
                       (action === 'Sell' ? 1 : -1) * review.total +
-                      (action === 'Cover' ? 2 * Math.round((basis * shares) / Math.abs(owned)) : 0),
+                      (action === 'Cover' ? 2 * Math.round((basis * shares) / borrowed) : 0),
                   ),
                 )}
               </Pair>

@@ -474,12 +474,14 @@ test('short collateral, partial covers, deficits and consented results use the s
       .run()
   await pending()
   await assert.rejects(trade('Sell', 501, 10000), /Insufficient cash/)
-  await assert.rejects(trade('Sell', 1, 10000, 1, 'MSFT'), /Conflicting position/)
+  await trade('Sell', 1, 10000, 1, 'MSFT')
+  await trade('Buy', 1, 10000, 1, 'MSFT')
   await trade('Sell', 500, 10000)
   assert.deepEqual(await balance(), { cash: 15000000, available: 5000000 })
   await assert.rejects(trade('Buy', 1, 10000, 0, 'NVDA'), /Insufficient cash/)
   await db.prepare("DELETE FROM market_orders WHERE id='hold'").run()
-  await assert.rejects(trade('Buy', 1, 10000, 0), /Conflicting position/)
+  await trade('Buy', 1, 10000, 0)
+  await trade('Sell', 1, 10000, 0)
   await assert.rejects(trade('Buy', 501, 10000), /Insufficient shares/)
   await trade('Sell', 100, 16000)
   await trade('Buy', 200, 9000)
@@ -511,4 +513,50 @@ test('short collateral, partial covers, deficits and consented results use the s
   assert.deepEqual(await balance(), { cash: -1200000, available: -1200000 })
   await assert.rejects(trade('Buy', 1, 1, 0), /Insufficient cash/)
   await assert.rejects(trade('Buy', 1, 1), /Insufficient shares/)
+})
+
+test('Market hedges allocate each side independently and Practice stays one-directional', async (t) => {
+  const { db } = await setupOrders(t)
+  const { rankings, saveProfile, publicHistory } = await import('../worker/profiles')
+  const fill = (side: Side, shares: number, price: number, short = 0, feed = 'market') =>
+    db
+      .prepare(
+        "INSERT INTO trades(owner,feed,requestId,symbol,side,shares,price,quoteTime,created,short) VALUES('a',?,?,'AAPL',?,?,?,1,1,?)",
+      )
+      .bind(feed, crypto.randomUUID(), side, shares, price, short)
+      .run()
+  await fill('Buy', 10, 10000)
+  await fill('Sell', 6, 12000, 1)
+  await fill('Sell', 2, 11000)
+  await fill('Buy', 3, 9000, 1)
+  await assert.rejects(fill('Buy', 4, 9000, 1), /Insufficient shares/)
+  await assert.rejects(fill('Sell', 9, 11000), /Insufficient shares/)
+  assert.deepEqual(
+    (await db.prepare("SELECT shares,basis FROM holdings WHERE owner='a' ORDER BY shares").all()).results,
+    [
+      { shares: -3, basis: 36000 },
+      { shares: 8, basis: 80000 },
+    ],
+  )
+  await saveProfile(db, 'a', {
+    name: 'Alice',
+    language: 'en',
+    published: true,
+    shareValue: true,
+    shareHistory: true,
+    shareResults: true,
+  })
+  const [rank] = await rankings(db, async () => [
+    { symbol: 'AAPL', price: 11000, previous: 10000, volume: 10, name: 'Apple', type: 'Stock', time: 1 },
+  ])
+  assert.deepEqual(rank.symbols, ['AAPL'])
+  assert.deepEqual(rank.hedged, ['AAPL'])
+  assert.equal(rank.netWorth, 10022000)
+  const { trades } = await publicHistory(db, rank.historyKey!, 0)
+  assert.deepEqual(
+    trades.slice(0, 2).map((t) => t.realized),
+    [9000, 2000],
+  )
+  await fill('Buy', 1, 10000, 0, 'practice')
+  await assert.rejects(fill('Sell', 1, 10000, 1, 'practice'), /Conflicting position/)
 })
